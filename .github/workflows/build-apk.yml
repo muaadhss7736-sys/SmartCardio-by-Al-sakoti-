@@ -1,0 +1,33 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Accept Android licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.7
+      - name: Prepare Android project
+        run: |
+          python3 make_android.py
+          mkdir -p android/app/src/main/python android/app/src/main/assets/www android/app/src/main/res/mipmap-xxxhdpi
+          cp server.py android/app/src/main/python/
+          cp index.html manifest.json icon-*.png android/app/src/main/assets/www/
+          cp icon-192.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+      - name: Build debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmartCardio-APK
+          path: android/app/build/outputs/apk/debug/*.apk
