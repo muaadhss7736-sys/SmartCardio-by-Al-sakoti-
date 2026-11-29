@@ -1,5 +1,5 @@
 # Generates the Android project files. Run by the GitHub workflow before building.
-import os
+import os, shutil
 FILES = {
  "android/build.gradle": "plugins {\n    id 'com.android.application' version '8.5.2' apply false\n    id 'org.jetbrains.kotlin.android' version '1.9.24' apply false\n    id 'com.chaquo.python' version '16.0.0' apply false\n}\n",
  "android/gradle.properties": "android.useAndroidX=true\norg.gradle.jvmargs=-Xmx3g\n",
@@ -11,4 +11,8 @@ FILES = {
 for path, text in FILES.items():
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, "w", encoding="utf-8").write(text)
+# ship the pre-processed textbook database inside the app
+os.makedirs("android/app/src/main/assets/www", exist_ok=True)
+if os.path.exists("preloaded.db"):
+    shutil.copy("preloaded.db", "android/app/src/main/assets/www/preloaded.db"); print("preloaded.db added")
 print("android project written:", len(FILES), "files")

@@ -6,12 +6,13 @@ import json, os, re, random, shutil, sqlite3, subprocess, sys, threading, time, 
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-ROOT = os.path.dirname(os.path.abspath(__file__)); WWW = ROOT; DATA = os.environ.get("SC_DATA") or os.path.join(ROOT, "data")
-try: os.makedirs(DATA, exist_ok=True)
-except OSError: pass
+ROOT = os.path.dirname(os.path.abspath(__file__)); DATA = os.path.join(ROOT, "data"); os.makedirs(DATA, exist_ok=True)
 DB = os.path.join(DATA, "smartcardio.db"); STATUS = {"state": "idle", "msg": ""}
 def db():
     c = sqlite3.connect(DB, timeout=30); c.row_factory = sqlite3.Row; return c
+def preload(www):
+    pre = os.path.join(www, "preloaded.db")
+    if not os.path.exists(DB) and os.path.exists(pre): shutil.copy(pre, DB)
 def init():
     c = db(); c.executescript("""
     CREATE TABLE IF NOT EXISTS books(id INTEGER PRIMARY KEY, title TEXT, file TEXT, pages INT, offset INT);
@@ -97,16 +98,30 @@ def perturb(num, unit):
     v = float(num); base = {v * 0.5, v * 2, v + (10 if v >= 20 else 1), max(v - (10 if v >= 20 else 1), 0.5), v * 1.5}
     base.discard(v); fm = lambda x: (str(int(round(x))) if v == int(v) or x > 30 else f"{x:.1f}") + unit
     return list(dict.fromkeys(fm(x) for x in base if fm(x) != num + unit))[:3]
-def build_items(c, tid, book, p1, p2, off):
+STAGES = [("Presentation", r"present|symptom|history|chest pain|dyspnea|syncope|palpitation|signs?\b|examination"),
+          ("Diagnosis", r"\bECG\b|echo|troponin|diagnos|imaging|angiograph|test|biomarker|BNP"),
+          ("Management", r"treat|therap|indicat|recommend|anticoag|\bPCI\b|surgery|\bmg\b|drug|ablation|implant")]
+EPI = re.compile(r"prevalence|incidence|most common|common cause|affects?\b|occurs in", re.I)
+def build_items(c, tid, book, p1, p2, off, title=""):
     rows = c.execute("SELECT printed,text FROM pages WHERE book=? AND printed BETWEEN ? AND ? ORDER BY printed", (book, p1, p2)).fetchall()
     pool = {1: [], 2: [], 3: []}
+    epi = None
     for r in rows:
         for s in sentences(r["text"]):
+            if not epi and EPI.search(s) and re.search(r"\d", s): epi = (s, r["printed"])
             sc = {l: len(re.findall(KW[l], s, re.I)) for l in KW}
             lv = max(sc, key=lambda l: (sc[l], -l)) if max(sc.values()) else None
             if lv: pool[lv].append((sc[lv], s, r["printed"]))
     n = 0
+    if epi: c.execute("INSERT INTO items(topic,level,kind,data,page,ecg) VALUES(?,?,?,?,?,0)", (tid, 1, "epi", json.dumps({"text": epi[0]}), epi[1]))
     for lv, P in pool.items():
+        used, stg = set(), []
+        for name, rx in STAGES:
+            cand = [(len(re.findall(rx, s, re.I)), s, pg) for _, s, pg in P if s not in used and re.search(rx, s, re.I)]
+            if cand:
+                _, s_, pg_ = max(cand, key=lambda x: x[0]); used.add(s_); stg.append({"stage": name, "text": s_, "page": pg_})
+        if len(stg) >= 2:
+            c.execute("INSERT INTO items(topic,level,kind,data,page,ecg) VALUES(?,?,?,?,?,0)", (tid, lv, "case", json.dumps({"prompt": f"Case walk-through: a patient with {title}. Before each reveal, say what you would think or do.", "stages": stg}), stg[0]["page"]))
         top = sorted(sorted(P, key=lambda x: -x[0])[:40], key=lambda x: x[2])
         for _, s, pg in top[:10]:
             c.execute("INSERT INTO items(topic,level,kind,data,page,ecg) VALUES(?,?,?,?,?,?)", (tid, lv, "lesson", json.dumps({"text": s}), pg, int(bool(ECG_RX.search(s))))); n += 1
@@ -142,7 +157,7 @@ def process(path, title=None):
             tid = c.execute("INSERT INTO topics(book,title,cat,p1,p2,emerg,imp,common,ord) VALUES(?,?,?,?,?,?,?,?,?)",
                             (bid, t, (pcat if gen and pcat else categorize(t, part)), pg, end, score(t, EMERG, 0), 0, score(t, COMMON, 99), k)).lastrowid
             pcat = c.execute("SELECT cat FROM topics WHERE id=?", (tid,)).fetchone()[0]; chap = ""
-            STATUS["msg"] = f"building lessons: {t[:40]}"; build_items(c, tid, bid, pg, end, off); n += 1
+            STATUS["msg"] = f"building lessons: {t[:40]}"; build_items(c, tid, bid, pg, end, off, t); n += 1
         c.execute("UPDATE topics SET imp = emerg*10 + (100-common)/10 WHERE book=?", (bid,)); c.commit(); c.close()
         STATUS.update(state="done", msg=f"{n} topics extracted from {len(pages)} pages (page offset {off})")
     except Exception as e: STATUS.update(state="error", msg=repr(e))
@@ -196,6 +211,8 @@ def api(m, path, q, body):
             c.execute("INSERT INTO log VALUES(?,?,?,?,?,?,?)", (time.time(), time.strftime("%Y-%m-%d"), it["id"], it["topic"], it["level"], "mcq", int(body["ok"]))); c.commit(); return {"ok": 1}
         if path == "/api/search":
             term = g("q", "").strip(); rows = c.execute("SELECT printed,text FROM pages WHERE text LIKE ? LIMIT 40", (f"%{term}%",)).fetchall(); res = []
+            if not rows and not c.execute("SELECT 1 FROM pages LIMIT 1").fetchone():
+                rows = [{"printed": r["page"], "text": " ".join(str(v) for v in json.loads(r["data"]).values() if isinstance(v, str))} for r in c.execute("SELECT page,data FROM items WHERE data LIKE ? AND kind IN ('lesson','card','epi') LIMIT 40", (f"%{term}%",))]
             for r in rows:
                 i = r["text"].lower().find(term.lower()); sn = re.sub(r"\s+", " ", r["text"][max(0, i - 80):i + 160])
                 tp = c.execute("SELECT id,title FROM topics WHERE ? BETWEEN p1 AND p2 ORDER BY p1 DESC LIMIT 1", (r["printed"],)).fetchone()
@@ -229,7 +246,7 @@ class H(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         if u.path.startswith("/api/"): return self.send(200, api("GET", u.path, urllib.parse.parse_qs(u.query), {}))
         f = {"/": "index.html", "/manifest.json": "manifest.json"}.get(u.path) or (u.path[1:] if re.fullmatch(r"/icon-\d+\.png", u.path) else None)
-        if f: return self.send(200, open(os.path.join(WWW, f), "rb").read(), {"html": "text/html; charset=utf-8", "json": "application/json", "png": "image/png"}[f.rsplit(".", 1)[1]])
+        if f: return self.send(200, open(os.path.join(ROOT, f), "rb").read(), {"html": "text/html; charset=utf-8", "json": "application/json", "png": "image/png"}[f.rsplit(".", 1)[1]])
         self.send(404, {"error": "nf"})
     def do_POST(self):
         u = urllib.parse.urlparse(self.path); n = int(self.headers.get("Content-Length", 0))
@@ -241,14 +258,8 @@ class H(BaseHTTPRequestHandler):
             threading.Thread(target=process, args=(dest,), daemon=True).start(); return self.send(200, {"ok": 1})
         body = json.loads(self.rfile.read(n) or b"{}"); self.send(200, api("POST", u.path, {}, body))
 
-def serve_android(files_dir, www_dir, port=8000):
-    """Called from the Android wrapper (Chaquopy)."""
-    global DATA, DB, WWW
-    DATA = os.path.join(files_dir, "data"); os.makedirs(DATA, exist_ok=True); DB = os.path.join(DATA, "smartcardio.db"); WWW = www_dir
-    init(); ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
-
 if __name__ == "__main__":
-    init()
+    preload(ROOT); init()
     if len(sys.argv) > 2 and sys.argv[1] == "--import": process(sys.argv[2]); print(STATUS); sys.exit()
     port = int(os.environ.get("PORT", 8000)); print(f"SmartCardio by Al-Sakoti running: http://localhost:{port}  (phones on the same Wi-Fi: http://<this-device-IP>:{port})")
     ThreadingHTTPServer(("0.0.0.0", port), H).serve_forever()

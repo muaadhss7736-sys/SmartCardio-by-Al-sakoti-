@@ -28,7 +28,7 @@ const pct=(a,b)=>b?Math.round(100*a/b):0,bar=p=>`<div class="bar"><i style="widt
 async function route(){const h=location.hash.slice(2).split('/'),r=h[0]||'',id=h[1];
  document.querySelectorAll('nav a').forEach((a,i)=>a.classList.toggle('on',['','lib','cards','exam','search','book'][i]==r));
  const st=await A('status');$('#sub').textContent=st.state==='working'?'Processing book: '+st.msg:'Medical learning from your textbook';
- ({'':home,lib,topic,cards,exam,search,book,notes}[r]||home)(id)}
+ ({'':home,lib,topic,cards,exam,search,book}[r]||home)(id)}
 async function home(){const s=await A('stats');if(!s.topics){M.innerHTML=`<div class="c"><img src="/icon-192.png" width="96" style="border-radius:20px;display:block;margin:0 auto 8px" alt=""><h3>Welcome to SmartCardio by Al-Sakoti</h3><p>No textbook yet. Open <b>Book</b> and upload your cardiology PDF; the app will build the curriculum automatically.</p><button onclick="location.hash='#/book'">Upload textbook</button></div>`;return}
  const L=[1,2,3].map(l=>{const v=s.levels[l]||{n:0,acc:0},t=s.cards_total[l]||0;return `<div class="c"><b>${LN[l]}</b> <span class="mu">${v.n} reviews · ${v.acc||0}% correct · ${t} cards</span>${s.unlock[l]?`<div class="mu" style="color:var(--ok)">Ready for ${LN[l]} level (≥80% over 20+ MCQs at the level below) – suggestion only</div>`:''}</div>`}).join('');
  M.innerHTML=`<div class="c"><h3 style="margin:0">${s.due} cards due</h3><p class="mu">${s.topics} topics extracted</p><button onclick="location.hash='#/cards'">Start review</button></div><h4>Progress by level</h4>${L}
@@ -46,10 +46,12 @@ async function topic(id){const d=await A('topic?id='+id),t=d.topic,I=d.items.fil
  M.innerHTML=`<a href="#/lib">‹ Library</a><h2 style="margin:4px 0">${esc(t.title)}</h2><div class="mu">${esc(t.cat)} · ${esc(t.book)} · pp. ${t.p1}–${t.p2}</div>
  <div class="row" style="margin:8px 0"><button class="g" onclick="A('bookmark',{topic:${t.id}}).then(route)">${d.bm?'★ Bookmarked':'☆ Bookmark'}</button><button class="g" onclick="location.hash='#/cards/${t.id}'">Flashcards</button></div>${seg()}
  <h4>Revision summary – ${LN[LV]}</h4>${sec('lesson',i=>`<div class="c">${esc(i.data.text)}<div class="src">📖 Textbook, p. ${i.page}</div></div>`)}
- <h4>MCQs</h4>${sec('mcq',mcqHtml)}<h4>Flashcards (${I.filter(i=>i.kind=='card').length})</h4>
+ ${d.items.filter(i=>i.kind=='epi').map(i=>`<div class="c"><b>Epidemiology (from the book)</b><br>${esc(i.data.text)}<div class="src">📖 Textbook, p. ${i.page}</div></div>`).join('')}
+ <h4>Case walk-through</h4>${sec('case',caseHtml)}<h4>MCQs</h4>${sec('mcq',mcqHtml)}<h4>Flashcards (${I.filter(i=>i.kind=='card').length})</h4>
  <div class="c"><b>Add your own card</b><input id="cf" placeholder="Question / front"><textarea id="cb" placeholder="Answer / back"></textarea><input id="cp" type="number" placeholder="Textbook page (optional)"><button onclick="addCard(${t.id})">Save to ${LN[LV]}</button></div>
  <h4>My notes</h4><textarea id="nt" rows="4" onchange="A('note',{topic:${t.id},text:this.value})">${esc(d.note)}</textarea>
  <p class="src">Generated automatically from the textbook text. Statements are extracted from the book and labelled with page numbers; cloze questions are auto-made, not written by an author. Verify before clinical use.</p>`}
+const caseHtml=i=>`<div class="c"><b>${esc(i.data.prompt)}</b>${i.data.stages.map(s=>`<div style="margin-top:8px"><button class="g" onclick="this.nextElementSibling.style.display='block';this.style.display='none'">Reveal: ${s.stage}</button><div style="display:none">${esc(s.text)}<div class="src">📖 Textbook, p. ${s.page}</div></div></div>`).join('')}</div>`;
 function mcqHtml(i){const o=i.data;return `<div class="c" id="q${i.id}"><div>${esc(o.stem)}</div><div class="src">📖 Textbook p. ${i.page} · ${esc(i.tt||'')}</div>${o.options.map((x,k)=>`<button class="opt" onclick="ans(${i.id},${k},${o.answer},this)">${esc(x)}</button>`).join('')}</div>`}
 function ans(id,k,a,b){const box=b.parentNode;if(box.dataset.d)return;box.dataset.d=1;[...box.querySelectorAll('.opt')].forEach((x,j)=>{if(j==a)x.classList.add('good');else if(j==k)x.classList.add('bad')});A('answer',{id,ok:k==a});window.SC=(window.SC||0)+(k==a?1:0);window.SN=(window.SN||0)+1;const s=$('#score');if(s)s.textContent=`Score: ${SC}/${SN}`}
 async function addCard(t){const f=$('#cf').value.trim(),b=$('#cb').value.trim();if(!f||!b)return;await A('card',{topic:t,level:LV,front:f,back:b,page:+$('#cp').value||null});route()}
