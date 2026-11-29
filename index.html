@@ -1,0 +1,74 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>SmartCardio by Al-Sakoti</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b3a8a"><link rel="manifest" href="/manifest.json"><link rel="icon" href="/icon-64.png"><link rel="apple-touch-icon" href="/icon-180.png">
+<style>:root{--bg:#f6f4f2;--card:#fff;--tx:#1d1d1f;--mu:#6b6b70;--ac:#0b3a8a;--bd:#e3dedb;--ok:#1a7f4b}
+@media(prefers-color-scheme:dark){:root{--bg:#141416;--card:#1f1f23;--tx:#f0eeec;--mu:#a09fa5;--ac:#5b9dff;--bd:#34343a;--ok:#4cc38a}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--tx);padding:0 0 76px}
+header{background:var(--ac);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;position:sticky;top:0;z-index:5}header b{font-size:18px}header small{opacity:.8;display:block;font-size:12px}
+main{padding:12px;max-width:760px;margin:auto}.c{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin:0 0 10px}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--bd);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav a{flex:1;text-align:center;padding:10px 2px;color:var(--mu);text-decoration:none;font-size:12px}nav a.on{color:var(--ac);font-weight:700}
+button,select,input,textarea{font:inherit;color:inherit}button{background:var(--ac);color:#fff;border:0;border-radius:10px;padding:10px 14px}button.g{background:transparent;color:var(--ac);border:1px solid var(--ac)}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--card);margin:0 0 8px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}.tag{font-size:11px;background:var(--bd);border-radius:6px;padding:1px 6px;color:var(--mu)}.mu{color:var(--mu);font-size:13px}
+.seg{display:flex;border:1px solid var(--ac);border-radius:10px;overflow:hidden;margin:0 0 10px}.seg button{flex:1;border-radius:0;background:transparent;color:var(--ac)}.seg button.on{background:var(--ac);color:#fff}
+.bar{height:6px;background:var(--bd);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}.fc{min-height:170px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:18px;cursor:pointer}
+.opt{display:block;width:100%;text-align:left;background:var(--card);color:var(--tx);border:1px solid var(--bd);margin:0 0 6px}.good{border-color:var(--ok)!important;background:rgba(26,127,75,.15)}.bad{border-color:var(--ac)!important;background:rgba(11,58,138,.18)}
+.src{font-size:12px;color:var(--mu)}</style></head><body>
+<header style="display:flex;align-items:center;gap:10px"><img src="/icon-64.png" width="40" height="40" style="border-radius:10px" alt=""><div><b>SmartCardio</b> <span style="opacity:.85">by Al-Sakoti</span><small id="sub">Medical learning from your textbook</small></div></header>
+<main id="m"></main>
+<footer style="max-width:760px;margin:0 auto;padding:0 12px"><div class="c" style="text-align:center"><b>SmartCardio by Al-Sakoti</b><div class="mu">Contact / للتواصل</div><div><a href="mailto:muaadh.s.s7736@gmail.com">muaadh.s.s7736@gmail.com</a></div><div><a href="tel:+967771491753">+967 771 491 753</a></div></div></footer>
+<nav><a href="#/" id="n0">Home</a><a href="#/lib" id="n1">Library</a><a href="#/cards" id="n2">Cards</a><a href="#/exam" id="n3">Exam</a><a href="#/search" id="n4">Search</a><a href="#/book" id="n5">Book</a></nav>
+<script>
+const $=s=>document.querySelector(s),M=$('#m'),LN={1:'Basic',2:'Clinical',3:'Advanced'};
+const A=(p,b)=>fetch('/api/'+p,b===undefined?{}:{method:'POST',body:JSON.stringify(b)}).then(r=>r.json());
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let LV=+localStorage.lv||1;const setLV=l=>{LV=l;localStorage.lv=l;route()};
+const seg=()=>`<div class="seg">${[1,2,3].map(l=>`<button class="${l==LV?'on':''}" onclick="setLV(${l})">${LN[l]}</button>`).join('')}</div>`;
+const pct=(a,b)=>b?Math.round(100*a/b):0,bar=p=>`<div class="bar"><i style="width:${p}%"></i></div>`;
+async function route(){const h=location.hash.slice(2).split('/'),r=h[0]||'',id=h[1];
+ document.querySelectorAll('nav a').forEach((a,i)=>a.classList.toggle('on',['','lib','cards','exam','search','book'][i]==r));
+ const st=await A('status');$('#sub').textContent=st.state==='working'?'Processing book: '+st.msg:'Medical learning from your textbook';
+ ({'':home,lib,topic,cards,exam,search,book,notes}[r]||home)(id)}
+async function home(){const s=await A('stats');if(!s.topics){M.innerHTML=`<div class="c"><img src="/icon-192.png" width="96" style="border-radius:20px;display:block;margin:0 auto 8px" alt=""><h3>Welcome to SmartCardio by Al-Sakoti</h3><p>No textbook yet. Open <b>Book</b> and upload your cardiology PDF; the app will build the curriculum automatically.</p><button onclick="location.hash='#/book'">Upload textbook</button></div>`;return}
+ const L=[1,2,3].map(l=>{const v=s.levels[l]||{n:0,acc:0},t=s.cards_total[l]||0;return `<div class="c"><b>${LN[l]}</b> <span class="mu">${v.n} reviews · ${v.acc||0}% correct · ${t} cards</span>${s.unlock[l]?`<div class="mu" style="color:var(--ok)">Ready for ${LN[l]} level (≥80% over 20+ MCQs at the level below) – suggestion only</div>`:''}</div>`}).join('');
+ M.innerHTML=`<div class="c"><h3 style="margin:0">${s.due} cards due</h3><p class="mu">${s.topics} topics extracted</p><button onclick="location.hash='#/cards'">Start review</button></div><h4>Progress by level</h4>${L}
+ <h4>Daily statistics</h4><div class="c">${s.days.map(d=>`<div class="row mu"><span>${d.day}</span><span>${d.cards||0} cards</span><span>${d.mcqs||0} MCQs</span><span>${d.acc}%</span></div>`).join('')||'<span class="mu">No activity yet.</span>'}</div>
+ <h4>Bookmarks &amp; notes</h4><div class="c">${s.bookmarks.map(b=>`<div><a href="#/topic/${b.id}">★ ${esc(b.title)}</a></div>`).join('')||'<span class="mu">None yet.</span>'}${s.notes.map(n=>`<div class="mu"><a href="#/topic/${n.id}">✎ ${esc(n.title)}</a>: ${esc(n.text.slice(0,70))}</div>`).join('')}</div>`}
+let TP=[],SORT=localStorage.sort||'book',CAT='',Q='';
+async function lib(){TP=await A('topics?sort='+SORT);draw()}
+function draw(){const cats=[...new Set(TP.map(t=>t.cat))];const L=TP.filter(t=>(!CAT||t.cat==CAT)&&t.title.toLowerCase().includes(Q));
+ M.innerHTML=`<input placeholder="Filter topics…" value="${esc(Q)}" oninput="Q=this.value.toLowerCase();draw()" id="fq"><div class="row"><select onchange="SORT=localStorage.sort=this.value;lib()">${[['book','Book order'],['common','Most common first*'],['importance','Clinical importance'],['emergency','Emergency priority']].map(([v,n])=>`<option value="${v}" ${v==SORT?'selected':''}>${n}</option>`).join('')}</select>
+ <select onchange="CAT=this.value;draw()"><option value="">All categories</option>${cats.map(c=>`<option ${c==CAT?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
+ <p class="mu">*Commonness uses a built-in ranking of well-known conditions; the rest keep book order. ${L.length} topics.</p>
+ ${L.map(t=>{const p=t.prog[LV];return `<a href="#/topic/${t.id}" style="text-decoration:none;color:inherit"><div class="c"><b>${t.bm?'★ ':''}${esc(t.title)}</b>${t.emerg>=3?' <span class="tag" style="background:var(--ac);color:#fff">emergency</span>':''}<div class="mu">${esc(t.cat)} · pp. ${t.p1}–${t.p2}</div>${bar(pct(p[0],p[1]))}<div class="mu">${LN[LV]}: ${p[0]}/${p[1]} cards studied</div></div></a>`}).join('')}`;const f=$('#fq');if(f&&Q){f.focus();f.setSelectionRange(Q.length,Q.length)}}
+async function topic(id){const d=await A('topic?id='+id),t=d.topic,I=d.items.filter(i=>i.level==LV);
+ const sec=(k,f)=>{const x=I.filter(i=>i.kind==k);return x.length?x.map(f).join(''):'<p class="mu">Nothing generated for this level.</p>'};
+ M.innerHTML=`<a href="#/lib">‹ Library</a><h2 style="margin:4px 0">${esc(t.title)}</h2><div class="mu">${esc(t.cat)} · ${esc(t.book)} · pp. ${t.p1}–${t.p2}</div>
+ <div class="row" style="margin:8px 0"><button class="g" onclick="A('bookmark',{topic:${t.id}}).then(route)">${d.bm?'★ Bookmarked':'☆ Bookmark'}</button><button class="g" onclick="location.hash='#/cards/${t.id}'">Flashcards</button></div>${seg()}
+ <h4>Revision summary – ${LN[LV]}</h4>${sec('lesson',i=>`<div class="c">${esc(i.data.text)}<div class="src">📖 Textbook, p. ${i.page}</div></div>`)}
+ <h4>MCQs</h4>${sec('mcq',mcqHtml)}<h4>Flashcards (${I.filter(i=>i.kind=='card').length})</h4>
+ <div class="c"><b>Add your own card</b><input id="cf" placeholder="Question / front"><textarea id="cb" placeholder="Answer / back"></textarea><input id="cp" type="number" placeholder="Textbook page (optional)"><button onclick="addCard(${t.id})">Save to ${LN[LV]}</button></div>
+ <h4>My notes</h4><textarea id="nt" rows="4" onchange="A('note',{topic:${t.id},text:this.value})">${esc(d.note)}</textarea>
+ <p class="src">Generated automatically from the textbook text. Statements are extracted from the book and labelled with page numbers; cloze questions are auto-made, not written by an author. Verify before clinical use.</p>`}
+function mcqHtml(i){const o=i.data;return `<div class="c" id="q${i.id}"><div>${esc(o.stem)}</div><div class="src">📖 Textbook p. ${i.page} · ${esc(i.tt||'')}</div>${o.options.map((x,k)=>`<button class="opt" onclick="ans(${i.id},${k},${o.answer},this)">${esc(x)}</button>`).join('')}</div>`}
+function ans(id,k,a,b){const box=b.parentNode;if(box.dataset.d)return;box.dataset.d=1;[...box.querySelectorAll('.opt')].forEach((x,j)=>{if(j==a)x.classList.add('good');else if(j==k)x.classList.add('bad')});A('answer',{id,ok:k==a});window.SC=(window.SC||0)+(k==a?1:0);window.SN=(window.SN||0)+1;const s=$('#score');if(s)s.textContent=`Score: ${SC}/${SN}`}
+async function addCard(t){const f=$('#cf').value.trim(),b=$('#cb').value.trim();if(!f||!b)return;await A('card',{topic:t,level:LV,front:f,back:b,page:+$('#cp').value||null});route()}
+let DECK=[],ci=0,shown=false,CT='',ECG='';
+async function cards(tid){CT=tid||'';DECK=await A(`due?level=${LV}&topic=${CT}&ecg=${ECG}`);ci=0;shown=false;card()}
+function card(){const top=`<a href="#/lib">‹ Library</a>${seg()}<div class="row" style="margin-bottom:8px"><button class="${ECG?'':'g'}" onclick="ECG='';cards(CT)">All cards</button><button class="${ECG?'':'g'}" onclick="ECG=1;cards(CT)">ECG cards</button></div>`;
+ if(ci>=DECK.length){M.innerHTML=top+`<div class="c"><h3>All caught up</h3><p class="mu">No ${LN[LV]} cards due${ECG?' in the ECG section':''}${CT?' for this topic':''}.</p></div>`;return}
+ const c=DECK[ci];M.innerHTML=top+`<div class="mu">${ci+1}/${DECK.length} · ${esc(c.tt)} · p. ${c.page||'–'} ${c.auto?'':'· mine'}</div><div class="c fc" onclick="shown=true;card()">${shown?`<div>${esc(c.data.front)}<hr><b>${esc(c.data.back)}</b></div>`:esc(c.data.front)+'<br><span class="mu">(tap to reveal)</span>'}</div>
+ ${shown?`<div class="row">${['Again','Hard','Good','Easy'].map((n,r)=>`<button class="${r?'':'g'}" onclick="rate(${c.id},${r})">${n}</button>`).join('')}</div>`:''}
+ ${c.auto?'':`<button class="g" onclick="delCard(${c.id})" style="margin-top:10px">Delete my card</button>`}`}
+async function rate(id,r){await A('review',{id,rating:r});ci++;shown=false;card()}
+async function delCard(id){await A('card',{id,delete:1});DECK.splice(ci,1);card()}
+async function exam(){M.innerHTML=`${seg()}<div class="c"><h3>${LN[LV]} self-assessment</h3><p class="mu">Random MCQs from your textbook at this level. Each attempt feeds your level progress.</p><button onclick="runExam(10)">Start 10 questions</button> <button class="g" onclick="runExam(20)">20 questions</button></div>`}
+async function runExam(n){window.SC=0;window.SN=0;const Q=await A(`exam?level=${LV}&n=${n}`);M.innerHTML=`<a href="#/exam">‹ Exam</a><h3 id="score">Score: 0/0</h3>${Q.map(mcqHtml).join('')||'<p class="mu">No MCQs at this level yet.</p>'}`}
+function search(){M.innerHTML=`<input id="sq" placeholder="Search the whole book…" onkeydown="if(event.key=='Enter')doS()"><button onclick="doS()">Search</button><div id="sr"></div>`}
+async function doS(){const q=$('#sq').value;if(q.length<2)return;const r=await A('search?q='+encodeURIComponent(q));$('#sr').innerHTML=r.map(x=>`<div class="c">${x.topic?`<a href="#/topic/${x.topic.id}"><b>${esc(x.topic.title)}</b></a>`:''}<div class="src">Book p. ${x.page}</div><div class="mu">…${esc(x.snippet)}…</div></div>`).join('')||'<p class="mu">No results.</p>'}
+async function book(){const [b,s]=await Promise.all([A('books'),A('status')]);M.innerHTML=`<div class="c"><h3>Upload cardiology textbook (PDF)</h3><input type="file" id="f" accept="application/pdf"><button onclick="up()">Upload &amp; analyse</button><p class="mu" id="us">${esc(s.state)} ${esc(s.msg)}</p><p class="mu">Large books take several minutes. Keep this page open; progress shows in the header.</p></div>
+ <h4>Library</h4>${b.map(x=>`<div class="c"><b>${esc(x.title)}</b><div class="mu">${x.pages} PDF pages · page offset ${x.offset} (printed page = PDF page − ${x.offset})</div></div>`).join('')||'<p class="mu">No books yet.</p>'}`}
+async function up(){const f=$('#f').files[0];if(!f)return;$('#us').textContent='Uploading…';const r=await fetch('/api/upload',{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:f});if(!r.ok){$('#us').textContent='Server busy or upload failed';return}
+ const t=setInterval(async()=>{const s=await A('status');$('#sub').textContent=s.msg;if($('#us'))$('#us').textContent=s.state+': '+s.msg;if(s.state!=='working'){clearInterval(t);route()}},1500)}
+addEventListener('hashchange',route);route();
+</script></body></html>
