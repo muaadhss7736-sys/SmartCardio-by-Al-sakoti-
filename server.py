@@ -6,15 +6,41 @@ import json, os, re, random, shutil, sqlite3, subprocess, sys, threading, time, 
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-ROOT = os.path.dirname(os.path.abspath(__file__)); DATA = os.path.join(ROOT, "data"); os.makedirs(DATA, exist_ok=True)
-DB = os.path.join(DATA, "smartcardio.db"); STATUS = {"state": "idle", "msg": ""}
+ROOT = os.path.dirname(os.path.abspath(__file__)); WWW = ROOT; DATA = os.environ.get("SC_DATA") or os.path.join(ROOT, "data")
+try: os.makedirs(DATA, exist_ok=True)
+except OSError: pass
+DB = os.path.join(DATA, "smartcardio.db")
+LAN = os.environ.get("SC_LAN") == "1"; MAX_MB = int(os.environ.get("SC_MAX_UPLOAD_MB", "120")); MAX_UPLOAD = MAX_MB * 1048576
+STATUS = {"state": "idle", "msg": "", "max_mb": MAX_MB}
+class Bad(Exception): pass
+def need(cond, msg):
+    if not cond: raise Bad(msg)
+def toint(v, lo, hi, name):
+    try: x = int(v)
+    except (TypeError, ValueError): raise Bad(name + " must be a number")
+    need(lo <= x <= hi, f"{name} out of range"); return x
+def log(msg):
+    try:
+        p = os.path.join(DATA, "server.log")
+        if os.path.exists(p) and os.path.getsize(p) > 1000000: os.replace(p, p + ".old")
+        open(p, "a", encoding="utf-8").write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+    except Exception: pass
 def db():
-    c = sqlite3.connect(DB, timeout=30); c.row_factory = sqlite3.Row; return c
+    c = sqlite3.connect(DB, timeout=30); c.row_factory = sqlite3.Row; c.execute("PRAGMA busy_timeout=30000"); return c
 def preload(www):
     pre = os.path.join(www, "preloaded.db")
     if not os.path.exists(DB) and os.path.exists(pre): shutil.copy(pre, DB)
 def init():
-    c = db(); c.executescript("""
+    try:  # corruption guard: set a damaged database aside and start again from the preloaded one
+        t = sqlite3.connect(DB); ok = t.execute("PRAGMA quick_check").fetchone()[0] == "ok"; t.close()
+    except sqlite3.DatabaseError: ok = False
+    if not ok:
+        log("database damaged, resetting"); stamp = int(time.time())
+        for ext in ("", "-wal", "-shm"):
+            try: os.replace(DB + ext, f"{DB}.corrupt-{stamp}" if ext == "" else DB + ext + ".x")
+            except OSError: pass
+        preload(WWW)
+    c = db(); c.execute("PRAGMA journal_mode=WAL"); c.execute("PRAGMA synchronous=NORMAL"); c.executescript("""
     CREATE TABLE IF NOT EXISTS books(id INTEGER PRIMARY KEY, title TEXT, file TEXT, pages INT, offset INT);
     CREATE TABLE IF NOT EXISTS pages(book INT, printed INT, text TEXT);
     CREATE TABLE IF NOT EXISTS topics(id INTEGER PRIMARY KEY, book INT, title TEXT, cat TEXT, p1 INT, p2 INT, emerg INT, imp INT, common INT, ord INT);
@@ -157,10 +183,16 @@ def process(path, title=None):
             tid = c.execute("INSERT INTO topics(book,title,cat,p1,p2,emerg,imp,common,ord) VALUES(?,?,?,?,?,?,?,?,?)",
                             (bid, t, (pcat if gen and pcat else categorize(t, part)), pg, end, score(t, EMERG, 0), 0, score(t, COMMON, 99), k)).lastrowid
             pcat = c.execute("SELECT cat FROM topics WHERE id=?", (tid,)).fetchone()[0]; chap = ""
-            STATUS["msg"] = f"building lessons: {t[:40]}"; build_items(c, tid, bid, pg, end, off, t); n += 1
+            STATUS["msg"] = f"building lessons: {t[:40]}"; build_items(c, tid, bid, pg, end, off, t); n += 1; c.commit()
         c.execute("UPDATE topics SET imp = emerg*10 + (100-common)/10 WHERE book=?", (bid,)); c.commit(); c.close()
         STATUS.update(state="done", msg=f"{n} topics extracted from {len(pages)} pages (page offset {off})")
-    except Exception as e: STATUS.update(state="error", msg=repr(e))
+    except Exception as e:
+        log("import failed: " + repr(e))
+        STATUS.update(state="error", msg="Not enough memory to read this PDF on this device. Process it on a PC with: python server.py --import book.pdf" if isinstance(e, MemoryError) else "Could not process the PDF: " + repr(e)[:150])
+    finally:
+        try:
+            if os.path.dirname(os.path.abspath(path)) == os.path.abspath(DATA): os.remove(path)  # free phone storage
+        except OSError: pass
 
 # ---------------- API ----------------
 def api(m, path, q, body):
@@ -177,7 +209,7 @@ def api(m, path, q, body):
                                               c.execute("SELECT COUNT(*) FROM items WHERE topic=? AND level=? AND kind='card'", (r["id"], l)).fetchone()[0]] for l in (1, 2, 3)}; out.append(d)
             return out
         if path == "/api/topic":
-            tid = int(g("id")); t = c.execute("SELECT t.*,b.title book FROM topics t JOIN books b ON b.id=t.book WHERE t.id=?", (tid,)).fetchone()
+            tid = toint(g("id"), 1, 10**9, "id"); t = c.execute("SELECT t.*,b.title book FROM topics t JOIN books b ON b.id=t.book WHERE t.id=?", (tid,)).fetchone(); need(t, "topic not found")
             its = [dict(r) | {"data": json.loads(r["data"])} for r in c.execute("SELECT * FROM items WHERE topic=? ORDER BY level,page,id", (tid,))]
             n = c.execute("SELECT text FROM notes WHERE topic=?", (tid,)).fetchone()
             return {"topic": dict(t), "items": its, "note": n["text"] if n else "", "bm": bool(c.execute("SELECT 1 FROM bm WHERE topic=?", (tid,)).fetchone())}
@@ -189,7 +221,7 @@ def api(m, path, q, body):
             rows = c.execute(f"SELECT i.*,t.title tt FROM items i JOIN topics t ON t.id=i.topic LEFT JOIN srs s ON s.item=i.id WHERE {' AND '.join(w)} AND (s.due IS NULL OR s.due<=?) ORDER BY COALESCE(s.due,0),i.id LIMIT 30", a + [time.time()]).fetchall()
             return [dict(r) | {"data": json.loads(r["data"])} for r in rows]
         if path == "/api/review":
-            it = c.execute("SELECT * FROM items WHERE id=?", (body["id"],)).fetchone(); r = int(body["rating"])  # 0 again,1 hard,2 good,3 easy
+            it = c.execute("SELECT * FROM items WHERE id=? AND kind='card'", (toint(body.get("id"), 1, 10**9, "id"),)).fetchone(); need(it, "card not found"); r = toint(body.get("rating"), 0, 3, "rating")  # 0 again,1 hard,2 good,3 easy
             s = c.execute("SELECT * FROM srs WHERE item=?", (it["id"],)).fetchone(); ef, ivl, reps = (s["ef"], s["ivl"], s["reps"]) if s else (2.5, 0, 0)
             if r == 0: ivl, reps, ef = 0, 0, max(1.3, ef - 0.2)
             else:
@@ -199,18 +231,27 @@ def api(m, path, q, body):
             c.execute("INSERT OR REPLACE INTO srs VALUES(?,?,?,?,?)", (it["id"], ef, ivl, due, reps))
             c.execute("INSERT INTO log VALUES(?,?,?,?,?,?,?)", (time.time(), time.strftime("%Y-%m-%d"), it["id"], it["topic"], it["level"], "card", int(r > 0))); c.commit(); return {"ok": 1, "next_days": round(ivl, 1)}
         if path == "/api/card":  # manual create / edit / delete
-            if body.get("delete"): c.execute("DELETE FROM items WHERE id=? AND auto=0", (body["id"],)); c.execute("DELETE FROM srs WHERE item=?", (body["id"],))
-            elif body.get("id"): c.execute("UPDATE items SET data=?,level=? WHERE id=?", (json.dumps({"front": body["front"], "back": body["back"]}), body["level"], body["id"]))
-            else: c.execute("INSERT INTO items(topic,level,kind,data,page,ecg,auto) VALUES(?,?,?,?,?,?,0)", (body["topic"], body["level"], "card", json.dumps({"front": body["front"], "back": body["back"]}), body.get("page"), int(bool(ECG_RX.search(body["front"] + body["back"])))))
-            c.commit(); return {"ok": 1}
+            if body.get("delete"):
+                i = toint(body.get("id"), 1, 10**9, "id"); r = c.execute("DELETE FROM items WHERE id=? AND auto=0", (i,)).rowcount
+                if r: c.execute("DELETE FROM srs WHERE item=?", (i,))
+                c.commit(); return {"ok": 1, "deleted": r}
+            front, back = str(body.get("front", "")).strip(), str(body.get("back", "")).strip()
+            need(front and back and len(front) <= 2000 and len(back) <= 2000, "front and back are required (max 2000 characters)")
+            lv = toint(body.get("level"), 1, 3, "level"); data = json.dumps({"front": front, "back": back})
+            if body.get("id"):
+                c.execute("UPDATE items SET data=?,level=? WHERE id=? AND kind='card'", (data, lv, toint(body["id"], 1, 10**9, "id"))); c.commit(); return {"ok": 1}
+            tid = toint(body.get("topic"), 1, 10**9, "topic"); need(c.execute("SELECT 1 FROM topics WHERE id=?", (tid,)).fetchone(), "topic not found")
+            if c.execute("SELECT 1 FROM items WHERE topic=? AND level=? AND kind='card' AND data=?", (tid, lv, data)).fetchone(): return {"ok": 1, "duplicate": True}
+            pg = body.get("page"); pg = int(pg) if isinstance(pg, int) or (isinstance(pg, str) and pg.isdigit()) else None
+            c.execute("INSERT INTO items(topic,level,kind,data,page,ecg,auto) VALUES(?,?,?,?,?,?,0)", (tid, lv, "card", data, pg, int(bool(ECG_RX.search(front + back))))); c.commit(); return {"ok": 1}
         if path == "/api/exam":
-            lv = int(g("level", 1)); rows = c.execute("SELECT i.*,t.title tt FROM items i JOIN topics t ON t.id=i.topic WHERE kind='mcq' AND level=? ORDER BY RANDOM() LIMIT ?", (lv, int(g("n", 10)))).fetchall()
+            lv = toint(g("level", 1), 1, 3, "level"); rows = c.execute("SELECT i.*,t.title tt FROM items i JOIN topics t ON t.id=i.topic WHERE kind='mcq' AND level=? ORDER BY RANDOM() LIMIT ?", (lv, toint(g("n", 10), 1, 50, "n"))).fetchall()
             return [dict(r) | {"data": json.loads(r["data"])} for r in rows]
         if path == "/api/answer":
-            it = c.execute("SELECT * FROM items WHERE id=?", (body["id"],)).fetchone()
-            c.execute("INSERT INTO log VALUES(?,?,?,?,?,?,?)", (time.time(), time.strftime("%Y-%m-%d"), it["id"], it["topic"], it["level"], "mcq", int(body["ok"]))); c.commit(); return {"ok": 1}
+            it = c.execute("SELECT * FROM items WHERE id=? AND kind='mcq'", (toint(body.get("id"), 1, 10**9, "id"),)).fetchone(); need(it, "question not found")
+            c.execute("INSERT INTO log VALUES(?,?,?,?,?,?,?)", (time.time(), time.strftime("%Y-%m-%d"), it["id"], it["topic"], it["level"], "mcq", int(bool(body.get("ok"))))); c.commit(); return {"ok": 1}
         if path == "/api/search":
-            term = g("q", "").strip(); rows = c.execute("SELECT printed,text FROM pages WHERE text LIKE ? LIMIT 40", (f"%{term}%",)).fetchall(); res = []
+            term = g("q", "").strip(); need(2 <= len(term) <= 100, "query must be 2-100 characters"); rows = c.execute("SELECT printed,text FROM pages WHERE text LIKE ? LIMIT 40", (f"%{term}%",)).fetchall(); res = []
             if not rows and not c.execute("SELECT 1 FROM pages LIMIT 1").fetchone():
                 rows = [{"printed": r["page"], "text": " ".join(str(v) for v in json.loads(r["data"]).values() if isinstance(v, str))} for r in c.execute("SELECT page,data FROM items WHERE data LIKE ? AND kind IN ('lesson','card','epi') LIMIT 40", (f"%{term}%",))]
             for r in rows:
@@ -219,11 +260,36 @@ def api(m, path, q, body):
                 res.append({"page": r["printed"], "snippet": sn, "topic": dict(tp) if tp else None})
             return res
         if path == "/api/bookmark":
-            tid = body["topic"]
+            tid = toint(body.get("topic"), 1, 10**9, "topic"); need(c.execute("SELECT 1 FROM topics WHERE id=?", (tid,)).fetchone(), "topic not found")
             if c.execute("SELECT 1 FROM bm WHERE topic=?", (tid,)).fetchone(): c.execute("DELETE FROM bm WHERE topic=?", (tid,))
             else: c.execute("INSERT INTO bm VALUES(?)", (tid,))
             c.commit(); return {"ok": 1}
-        if path == "/api/note": c.execute("INSERT OR REPLACE INTO notes VALUES(?,?)", (body["topic"], body["text"])); c.commit(); return {"ok": 1}
+        if path == "/api/note":
+            tid = toint(body.get("topic"), 1, 10**9, "topic"); txt = str(body.get("text", "")); need(len(txt) <= 20000, "note too long")
+            c.execute("INSERT OR REPLACE INTO notes VALUES(?,?)", (tid, txt)); c.commit(); return {"ok": 1}
+        if path == "/api/backup":
+            return {"app": "SmartCardio", "v": 1, "time": time.time(), "srs": [dict(r) for r in c.execute("SELECT * FROM srs")], "log": [dict(r) for r in c.execute("SELECT * FROM log")],
+                    "bm": [r[0] for r in c.execute("SELECT topic FROM bm")], "notes": [dict(r) for r in c.execute("SELECT * FROM notes")],
+                    "manual": [dict(r) for r in c.execute("SELECT id,topic,level,data,page,ecg FROM items WHERE auto=0")]}
+        if path == "/api/restore":
+            need(body.get("app") == "SmartCardio" and body.get("v") == 1, "this is not a SmartCardio backup")
+            idmap, man = {}, body.get("manual", [])
+            for m in man:  # re-create the user's own cards and remember their new ids
+                ex = c.execute("SELECT id FROM items WHERE topic=? AND level=? AND kind='card' AND data=?", (m["topic"], m["level"], m["data"])).fetchone()
+                idmap[m["id"]] = ex["id"] if ex else c.execute("INSERT INTO items(topic,level,kind,data,page,ecg,auto) VALUES(?,?,?,?,?,?,0)", (m["topic"], m["level"], "card", m["data"], m.get("page"), m.get("ecg", 0))).lastrowid
+            valid = {r[0] for r in c.execute("SELECT id FROM items")}; old = set(idmap)
+            fix = lambda i: idmap.get(i) if i in old else (i if i in valid else None)
+            n = 0
+            for x in body.get("srs", []):
+                i = fix(x["item"])
+                if i: c.execute("INSERT OR REPLACE INTO srs VALUES(?,?,?,?,?)", (i, x["ef"], x["ivl"], x["due"], x["reps"])); n += 1
+            have = {(r[0], r[1]) for r in c.execute("SELECT ts,item FROM log")}
+            for l in body.get("log", []):
+                i = fix(l["item"])
+                if i and (l["ts"], i) not in have: c.execute("INSERT INTO log VALUES(?,?,?,?,?,?,?)", (l["ts"], l["day"], i, l["topic"], l["level"], l["kind"], l["ok"]))
+            for t in body.get("bm", []): c.execute("INSERT OR IGNORE INTO bm VALUES(?)", (t,))
+            for nt in body.get("notes", []): c.execute("INSERT OR REPLACE INTO notes VALUES(?,?)", (nt["topic"], nt["text"]))
+            c.commit(); return {"ok": 1, "cards_restored": n}
         if path == "/api/stats":
             days = [dict(r) for r in c.execute("SELECT day, SUM(kind='card') cards, SUM(kind='mcq') mcqs, ROUND(100.0*SUM(ok)/COUNT(*)) acc FROM log GROUP BY day ORDER BY day DESC LIMIT 14")]
             lv = {r["level"]: dict(r) for r in c.execute("SELECT level, COUNT(*) n, ROUND(100.0*SUM(ok)/COUNT(*)) acc, SUM(kind='mcq') mcq, SUM(CASE WHEN kind='mcq' THEN ok END) mcq_ok FROM log GROUP BY level")}
@@ -238,28 +304,68 @@ def api(m, path, q, body):
     finally: c.close()
 
 class H(BaseHTTPRequestHandler):
+    timeout = 300
     def log_message(self, *a): pass
     def send(self, code, body, ctype="application/json"):
         b = body if isinstance(body, bytes) else json.dumps(body).encode(); self.send_response(code)
-        self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+        self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b)))
+        self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(b)
+    def origin_ok(self):  # blocks other web pages / DNS-rebinding from talking to the local server
+        host = self.headers.get("Host", ""); o = self.headers.get("Origin")
+        if not LAN and host.split(":")[0] not in ("127.0.0.1", "localhost"): return False
+        return not o or urllib.parse.urlparse(o).netloc == host
+    def run(self, fn):
+        try:
+            if not self.origin_ok(): return self.send(403, {"error": "forbidden"})
+            fn()
+        except (BrokenPipeError, ConnectionResetError): pass
+        except (Bad, ValueError, KeyError, TypeError, AttributeError) as e: self.send(400, {"error": str(e) or "bad request"})
+        except Exception as e:
+            log("500 " + self.path + " " + repr(e))
+            try: self.send(500, {"error": "server error"})
+            except Exception: pass
     def do_GET(self):
-        u = urllib.parse.urlparse(self.path)
-        if u.path.startswith("/api/"): return self.send(200, api("GET", u.path, urllib.parse.parse_qs(u.query), {}))
-        f = {"/": "index.html", "/manifest.json": "manifest.json"}.get(u.path) or (u.path[1:] if re.fullmatch(r"/icon-\d+\.png", u.path) else None)
-        if f: return self.send(200, open(os.path.join(ROOT, f), "rb").read(), {"html": "text/html; charset=utf-8", "json": "application/json", "png": "image/png"}[f.rsplit(".", 1)[1]])
-        self.send(404, {"error": "nf"})
+        def go():
+            u = urllib.parse.urlparse(self.path)
+            if u.path.startswith("/api/"): return self.send(200, api("GET", u.path, urllib.parse.parse_qs(u.query), {}))
+            f = {"/": "index.html", "/manifest.json": "manifest.json"}.get(u.path) or (u.path[1:] if re.fullmatch(r"/icon-\d+\.png", u.path) else None)
+            if f and os.path.exists(os.path.join(WWW, f)): return self.send(200, open(os.path.join(WWW, f), "rb").read(), {"html": "text/html; charset=utf-8", "json": "application/json", "png": "image/png"}[f.rsplit(".", 1)[1]])
+            self.send(404, {"error": "not found"})
+        self.run(go)
     def do_POST(self):
-        u = urllib.parse.urlparse(self.path); n = int(self.headers.get("Content-Length", 0))
-        if u.path == "/api/upload":
-            if STATUS["state"] == "working": return self.send(409, {"error": "busy"})
-            name = re.sub(r"[^\w.\-]", "_", urllib.parse.unquote(self.headers.get("X-Filename", "book.pdf"))); dest = os.path.join(DATA, name)
-            with open(dest, "wb") as f:
-                while n > 0: chunk = self.rfile.read(min(n, 1 << 20)); f.write(chunk); n -= len(chunk)
-            threading.Thread(target=process, args=(dest,), daemon=True).start(); return self.send(200, {"ok": 1})
-        body = json.loads(self.rfile.read(n) or b"{}"); self.send(200, api("POST", u.path, {}, body))
+        def go():
+            u = urllib.parse.urlparse(self.path); n = int(self.headers.get("Content-Length") or 0)
+            if u.path == "/api/upload": return self.upload(n)
+            need(0 < n <= 20 * 1048576, "bad body size")
+            body = json.loads(self.rfile.read(n)); need(isinstance(body, dict), "JSON object expected")
+            self.send(200, api("POST", u.path, {}, body))
+        self.run(go)
+    def upload(self, n):
+        if STATUS["state"] == "working": return self.send(409, {"error": "Another book is being processed. Please wait."})
+        if n <= 0 or n > MAX_UPLOAD:
+            self.close_connection = True
+            return self.send(413, {"error": f"File too large for processing on this device (max {MAX_MB} MB). Process it on a PC with: python server.py --import book.pdf"})
+        name = os.path.basename(re.sub(r"[^\w.\-]", "_", urllib.parse.unquote(self.headers.get("X-Filename", "book.pdf")))) or "book.pdf"
+        dest = os.path.join(DATA, name if name.lower().endswith(".pdf") else name + ".pdf")
+        with open(dest, "wb") as f:
+            while n > 0:
+                chunk = self.rfile.read(min(n, 1 << 20))
+                if not chunk: break
+                f.write(chunk); n -= len(chunk)
+        with open(dest, "rb") as f: is_pdf = f.read(5) == b"%PDF-"
+        if n > 0 or not is_pdf:
+            os.remove(dest); return self.send(400, {"error": "Upload incomplete or not a PDF file"})
+        threading.Thread(target=process, args=(dest,), daemon=True).start(); self.send(200, {"ok": 1})
+
+def serve_android(files_dir, www_dir, port=8000):
+    """Called from the Android wrapper (Chaquopy)."""
+    global DATA, DB, WWW
+    DATA = os.path.join(files_dir, "data"); os.makedirs(DATA, exist_ok=True); DB = os.path.join(DATA, "smartcardio.db"); WWW = www_dir
+    preload(WWW); init(); ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
 
 if __name__ == "__main__":
     preload(ROOT); init()
     if len(sys.argv) > 2 and sys.argv[1] == "--import": process(sys.argv[2]); print(STATUS); sys.exit()
-    port = int(os.environ.get("PORT", 8000)); print(f"SmartCardio by Al-Sakoti running: http://localhost:{port}  (phones on the same Wi-Fi: http://<this-device-IP>:{port})")
-    ThreadingHTTPServer(("0.0.0.0", port), H).serve_forever()
+    port = int(os.environ.get("PORT", 8000))
+    print(f"SmartCardio by Al-Sakoti running: http://localhost:{port}" + ("  (LAN mode: other devices can connect)" if LAN else "  (this computer only; set SC_LAN=1 to allow phones on your Wi-Fi)"))
+    ThreadingHTTPServer(("0.0.0.0" if LAN else "127.0.0.1", port), H).serve_forever()

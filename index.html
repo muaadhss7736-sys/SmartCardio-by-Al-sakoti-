@@ -13,22 +13,24 @@ input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-
 .seg{display:flex;border:1px solid var(--ac);border-radius:10px;overflow:hidden;margin:0 0 10px}.seg button{flex:1;border-radius:0;background:transparent;color:var(--ac)}.seg button.on{background:var(--ac);color:#fff}
 .bar{height:6px;background:var(--bd);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}.fc{min-height:170px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:18px;cursor:pointer}
 .opt{display:block;width:100%;text-align:left;background:var(--card);color:var(--tx);border:1px solid var(--bd);margin:0 0 6px}.good{border-color:var(--ok)!important;background:rgba(26,127,75,.15)}.bad{border-color:var(--ac)!important;background:rgba(11,58,138,.18)}
-.src{font-size:12px;color:var(--mu)}</style></head><body>
+.src{font-size:12px;color:var(--mu)}html{-webkit-text-size-adjust:100%}body{overflow-wrap:anywhere}button{touch-action:manipulation}textarea{resize:vertical}</style></head><body>
 <header style="display:flex;align-items:center;gap:10px"><img src="/icon-64.png" width="40" height="40" style="border-radius:10px" alt=""><div><b>SmartCardio</b> <span style="opacity:.85">by Al-Sakoti</span><small id="sub">Medical learning from your textbook</small></div></header>
 <main id="m"></main>
 <footer style="max-width:760px;margin:0 auto;padding:0 12px"><div class="c" style="text-align:center"><b>SmartCardio by Al-Sakoti</b><div class="mu">Contact / للتواصل</div><div><a href="mailto:muaadh.s.s7736@gmail.com">muaadh.s.s7736@gmail.com</a></div><div><a href="tel:+967771491753">+967 771 491 753</a></div></div></footer>
 <nav><a href="#/" id="n0">Home</a><a href="#/lib" id="n1">Library</a><a href="#/cards" id="n2">Cards</a><a href="#/exam" id="n3">Exam</a><a href="#/search" id="n4">Search</a><a href="#/book" id="n5">Book</a></nav>
 <script>
 const $=s=>document.querySelector(s),M=$('#m'),LN={1:'Basic',2:'Clinical',3:'Advanced'};
-const A=(p,b)=>fetch('/api/'+p,b===undefined?{}:{method:'POST',body:JSON.stringify(b)}).then(r=>r.json());
+const A=(p,b)=>fetch('/api/'+p,b===undefined?{}:{method:'POST',body:JSON.stringify(b)}).then(async r=>{let j;try{j=await r.json()}catch(e){throw new Error('Bad response ('+r.status+')')}if(!r.ok)throw new Error(j.error||('Error '+r.status));return j});
+let BUSY=0;const once=async f=>{if(BUSY)return;BUSY=1;try{return await f()}catch(e){alert(e.message||e)}finally{BUSY=0}};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let LV=+localStorage.lv||1;const setLV=l=>{LV=l;localStorage.lv=l;route()};
 const seg=()=>`<div class="seg">${[1,2,3].map(l=>`<button class="${l==LV?'on':''}" onclick="setLV(${l})">${LN[l]}</button>`).join('')}</div>`;
 const pct=(a,b)=>b?Math.round(100*a/b):0,bar=p=>`<div class="bar"><i style="width:${p}%"></i></div>`;
-async function route(){const h=location.hash.slice(2).split('/'),r=h[0]||'',id=h[1];
+async function route(){try{const h=location.hash.slice(2).split('/'),r=h[0]||'',id=h[1];
  document.querySelectorAll('nav a').forEach((a,i)=>a.classList.toggle('on',['','lib','cards','exam','search','book'][i]==r));
  const st=await A('status');$('#sub').textContent=st.state==='working'?'Processing book: '+st.msg:'Medical learning from your textbook';
- ({'':home,lib,topic,cards,exam,search,book}[r]||home)(id)}
+ await ({'':home,lib,topic,cards,exam,search,book}[r]||home)(id)}catch(e){fail(e)}}
+const fail=e=>{M.innerHTML=`<div class="c"><b>Something went wrong</b><p class="mu">${esc(e.message||e)}</p><button onclick="route()">Retry</button></div>`};
 async function home(){const s=await A('stats');if(!s.topics){M.innerHTML=`<div class="c"><img src="/icon-192.png" width="96" style="border-radius:20px;display:block;margin:0 auto 8px" alt=""><h3>Welcome to SmartCardio by Al-Sakoti</h3><p>No textbook yet. Open <b>Book</b> and upload your cardiology PDF; the app will build the curriculum automatically.</p><button onclick="location.hash='#/book'">Upload textbook</button></div>`;return}
  const L=[1,2,3].map(l=>{const v=s.levels[l]||{n:0,acc:0},t=s.cards_total[l]||0;return `<div class="c"><b>${LN[l]}</b> <span class="mu">${v.n} reviews · ${v.acc||0}% correct · ${t} cards</span>${s.unlock[l]?`<div class="mu" style="color:var(--ok)">Ready for ${LN[l]} level (≥80% over 20+ MCQs at the level below) – suggestion only</div>`:''}</div>`}).join('');
  M.innerHTML=`<div class="c"><h3 style="margin:0">${s.due} cards due</h3><p class="mu">${s.topics} topics extracted</p><button onclick="location.hash='#/cards'">Start review</button></div><h4>Progress by level</h4>${L}
@@ -53,8 +55,8 @@ async function topic(id){const d=await A('topic?id='+id),t=d.topic,I=d.items.fil
  <p class="src">Generated automatically from the textbook text. Statements are extracted from the book and labelled with page numbers; cloze questions are auto-made, not written by an author. Verify before clinical use.</p>`}
 const caseHtml=i=>`<div class="c"><b>${esc(i.data.prompt)}</b>${i.data.stages.map(s=>`<div style="margin-top:8px"><button class="g" onclick="this.nextElementSibling.style.display='block';this.style.display='none'">Reveal: ${s.stage}</button><div style="display:none">${esc(s.text)}<div class="src">📖 Textbook, p. ${s.page}</div></div></div>`).join('')}</div>`;
 function mcqHtml(i){const o=i.data;return `<div class="c" id="q${i.id}"><div>${esc(o.stem)}</div><div class="src">📖 Textbook p. ${i.page} · ${esc(i.tt||'')}</div>${o.options.map((x,k)=>`<button class="opt" onclick="ans(${i.id},${k},${o.answer},this)">${esc(x)}</button>`).join('')}</div>`}
-function ans(id,k,a,b){const box=b.parentNode;if(box.dataset.d)return;box.dataset.d=1;[...box.querySelectorAll('.opt')].forEach((x,j)=>{if(j==a)x.classList.add('good');else if(j==k)x.classList.add('bad')});A('answer',{id,ok:k==a});window.SC=(window.SC||0)+(k==a?1:0);window.SN=(window.SN||0)+1;const s=$('#score');if(s)s.textContent=`Score: ${SC}/${SN}`}
-async function addCard(t){const f=$('#cf').value.trim(),b=$('#cb').value.trim();if(!f||!b)return;await A('card',{topic:t,level:LV,front:f,back:b,page:+$('#cp').value||null});route()}
+function ans(id,k,a,b){const box=b.parentNode;if(box.dataset.d)return;box.dataset.d=1;[...box.querySelectorAll('.opt')].forEach((x,j)=>{if(j==a)x.classList.add('good');else if(j==k)x.classList.add('bad')});A('answer',{id,ok:k==a}).catch(()=>{});window.SC=(window.SC||0)+(k==a?1:0);window.SN=(window.SN||0)+1;const s=$('#score');if(s)s.textContent=`Score: ${SC}/${SN}`}
+const addCard=t=>once(async()=>{const f=$('#cf').value.trim(),b=$('#cb').value.trim();if(!f||!b){alert('Write both the question and the answer');return}await A('card',{topic:t,level:LV,front:f,back:b,page:+$('#cp').value||null});await route()});
 let DECK=[],ci=0,shown=false,CT='',ECG='';
 async function cards(tid){CT=tid||'';DECK=await A(`due?level=${LV}&topic=${CT}&ecg=${ECG}`);ci=0;shown=false;card()}
 function card(){const top=`<a href="#/lib">‹ Library</a>${seg()}<div class="row" style="margin-bottom:8px"><button class="${ECG?'':'g'}" onclick="ECG='';cards(CT)">All cards</button><button class="${ECG?'':'g'}" onclick="ECG=1;cards(CT)">ECG cards</button></div>`;
@@ -62,15 +64,24 @@ function card(){const top=`<a href="#/lib">‹ Library</a>${seg()}<div class="ro
  const c=DECK[ci];M.innerHTML=top+`<div class="mu">${ci+1}/${DECK.length} · ${esc(c.tt)} · p. ${c.page||'–'} ${c.auto?'':'· mine'}</div><div class="c fc" onclick="shown=true;card()">${shown?`<div>${esc(c.data.front)}<hr><b>${esc(c.data.back)}</b></div>`:esc(c.data.front)+'<br><span class="mu">(tap to reveal)</span>'}</div>
  ${shown?`<div class="row">${['Again','Hard','Good','Easy'].map((n,r)=>`<button class="${r?'':'g'}" onclick="rate(${c.id},${r})">${n}</button>`).join('')}</div>`:''}
  ${c.auto?'':`<button class="g" onclick="delCard(${c.id})" style="margin-top:10px">Delete my card</button>`}`}
-async function rate(id,r){await A('review',{id,rating:r});ci++;shown=false;card()}
-async function delCard(id){await A('card',{id,delete:1});DECK.splice(ci,1);card()}
+const rate=(id,r)=>once(async()=>{await A('review',{id,rating:r});ci++;shown=false;card()});
+const delCard=id=>once(async()=>{await A('card',{id,delete:1});DECK.splice(ci,1);card()});
 async function exam(){M.innerHTML=`${seg()}<div class="c"><h3>${LN[LV]} self-assessment</h3><p class="mu">Random MCQs from your textbook at this level. Each attempt feeds your level progress.</p><button onclick="runExam(10)">Start 10 questions</button> <button class="g" onclick="runExam(20)">20 questions</button></div>`}
 async function runExam(n){window.SC=0;window.SN=0;const Q=await A(`exam?level=${LV}&n=${n}`);M.innerHTML=`<a href="#/exam">‹ Exam</a><h3 id="score">Score: 0/0</h3>${Q.map(mcqHtml).join('')||'<p class="mu">No MCQs at this level yet.</p>'}`}
 function search(){M.innerHTML=`<input id="sq" placeholder="Search the whole book…" onkeydown="if(event.key=='Enter')doS()"><button onclick="doS()">Search</button><div id="sr"></div>`}
 async function doS(){const q=$('#sq').value;if(q.length<2)return;const r=await A('search?q='+encodeURIComponent(q));$('#sr').innerHTML=r.map(x=>`<div class="c">${x.topic?`<a href="#/topic/${x.topic.id}"><b>${esc(x.topic.title)}</b></a>`:''}<div class="src">Book p. ${x.page}</div><div class="mu">…${esc(x.snippet)}…</div></div>`).join('')||'<p class="mu">No results.</p>'}
-async function book(){const [b,s]=await Promise.all([A('books'),A('status')]);M.innerHTML=`<div class="c"><h3>Upload cardiology textbook (PDF)</h3><input type="file" id="f" accept="application/pdf"><button onclick="up()">Upload &amp; analyse</button><p class="mu" id="us">${esc(s.state)} ${esc(s.msg)}</p><p class="mu">Large books take several minutes. Keep this page open; progress shows in the header.</p></div>
- <h4>Library</h4>${b.map(x=>`<div class="c"><b>${esc(x.title)}</b><div class="mu">${x.pages} PDF pages · page offset ${x.offset} (printed page = PDF page − ${x.offset})</div></div>`).join('')||'<p class="mu">No books yet.</p>'}`}
-async function up(){const f=$('#f').files[0];if(!f)return;$('#us').textContent='Uploading…';const r=await fetch('/api/upload',{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:f});if(!r.ok){$('#us').textContent='Server busy or upload failed';return}
- const t=setInterval(async()=>{const s=await A('status');$('#sub').textContent=s.msg;if($('#us'))$('#us').textContent=s.state+': '+s.msg;if(s.state!=='working'){clearInterval(t);route()}},1500)}
+async function book(){const [b,s]=await Promise.all([A('books'),A('status')]);M.innerHTML=`<div class="c"><h3>Upload cardiology textbook (PDF)</h3><input type="file" id="f" accept="application/pdf"><button onclick="up()">Upload &amp; analyse</button><p class="mu" id="us">${esc(s.state)} ${esc(s.msg)}</p><p class="mu">This device processes books up to ${s.max_mb} MB. Keep this page open while it works.</p></div>
+ <div class="c"><h3>Backup &amp; restore</h3><p class="mu">Saves your progress, notes, bookmarks and your own cards. Make a backup before reinstalling the app.</p><div class="row"><button onclick="doBackup()">Create backup</button><button class="g" onclick="doRestore()">Restore</button></div><textarea id="bk" rows="4" placeholder="Backup text appears here. To restore, paste a backup here."></textarea><p class="mu" id="bs"></p></div>
+ <h4>Library</h4>${b.map(x=>`<div class="c"><b>${esc(x.title)}</b><div class="mu">${x.pages} PDF pages · page offset ${x.offset} (printed page = PDF page - ${x.offset})</div></div>`).join('')||'<p class="mu">No books yet.</p>'}`}
+async function up(){const f=$('#f').files[0];if(!f)return;const st=await A('status');if(st.state==='working'){$('#us').textContent='Another book is being processed. Please wait.';return}
+ if(f.size>st.max_mb*1048576){$('#us').textContent=`This file is ${Math.round(f.size/1048576)} MB but this device processes up to ${st.max_mb} MB. Process big books on a PC (python server.py --import book.pdf) and copy the resulting database.`;return}
+ $('#us').textContent='Uploading...';let r;try{r=await fetch('/api/upload',{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:f})}catch(e){$('#us').textContent='Upload failed: '+e.message;return}
+ if(!r.ok){let m='Upload failed';try{m=(await r.json()).error}catch(_){}$('#us').textContent=m;return}
+ const t=setInterval(async()=>{try{const s=await A('status');$('#sub').textContent=s.msg;if($('#us'))$('#us').textContent=s.state+': '+s.msg;if(s.state!=='working'){clearInterval(t);route()}}catch(e){}},1500)}
+async function doBackup(){try{const t=JSON.stringify(await A('backup'));$('#bk').value=t;try{await navigator.clipboard.writeText(t);$('#bs').textContent='Backup created and copied. Paste it into a note or message to keep it.'}catch(e){$('#bs').textContent='Backup created. Select all the text above and copy it.'}}catch(e){$('#bs').textContent=e.message}}
+async function doRestore(){try{const o=JSON.parse($('#bk').value);const r=await A('restore',o);$('#bs').textContent='Restored ('+r.cards_restored+' card records).'}catch(e){$('#bs').textContent='Restore failed: '+e.message}}
+document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible')return;try{await A('status')}catch(e){$('#sub').textContent='Reconnecting...';for(let k=0;k<40;k++){await new Promise(r=>setTimeout(r,1500));try{await A('status');break}catch(_){}}}route()});
+addEventListener('unhandledrejection',e=>{$('#sub').textContent='Error: '+((e.reason&&e.reason.message)||e.reason)});
+addEventListener('error',e=>{$('#sub').textContent='Error: '+e.message});
 addEventListener('hashchange',route);route();
 </script></body></html>
