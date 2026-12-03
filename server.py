@@ -10,8 +10,8 @@ ROOT = os.path.dirname(os.path.abspath(__file__)); WWW = ROOT; DATA = os.environ
 try: os.makedirs(DATA, exist_ok=True)
 except OSError: pass
 DB = os.path.join(DATA, "smartcardio.db")
-LAN = os.environ.get("SC_LAN") == "1"; MAX_MB = int(os.environ.get("SC_MAX_UPLOAD_MB", "120")); MAX_UPLOAD = MAX_MB * 1048576
-STATUS = {"state": "idle", "msg": "", "max_mb": MAX_MB}
+LAN = os.environ.get("SC_LAN") == "1"; MAX_MB = int(os.environ.get("SC_MAX_UPLOAD_MB", "400")); MAX_UPLOAD = MAX_MB * 1048576
+STATUS = {"state": "idle", "msg": "", "max_mb": MAX_MB, "pct": 0, "kind": ""}
 class Bad(Exception): pass
 def need(cond, msg):
     if not cond: raise Bad(msg)
@@ -49,7 +49,7 @@ def init():
     CREATE TABLE IF NOT EXISTS log(ts REAL, day TEXT, item INT, topic INT, level INT, kind TEXT, ok INT);
     CREATE TABLE IF NOT EXISTS bm(topic INT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS notes(topic INT PRIMARY KEY, text TEXT);
-    CREATE INDEX IF NOT EXISTS i_items ON items(topic, level, kind);""")
+    CREATE INDEX IF NOT EXISTS i_items ON items(topic, level, kind);""" + RSCHEMA)
     c.commit(); c.close()
 
 # ---------------- PDF processing ----------------
@@ -189,10 +189,6 @@ def process(path, title=None):
     except Exception as e:
         log("import failed: " + repr(e))
         STATUS.update(state="error", msg="Not enough memory to read this PDF on this device. Process it on a PC with: python server.py --import book.pdf" if isinstance(e, MemoryError) else "Could not process the PDF: " + repr(e)[:150])
-    finally:
-        try:
-            if os.path.dirname(os.path.abspath(path)) == os.path.abspath(DATA): os.remove(path)  # free phone storage
-        except OSError: pass
 
 # ---------------- API ----------------
 def api(m, path, q, body):
@@ -300,8 +296,452 @@ def api(m, path, q, body):
                 s = lv.get(l); rec[l + 1] = bool(s and (s["mcq"] or 0) >= 20 and 100.0 * (s["mcq_ok"] or 0) / s["mcq"] >= 80)
             return {"days": days, "levels": lv, "cards_total": tot, "due": due, "topics": c.execute("SELECT COUNT(*) FROM topics").fetchone()[0], "unlock": rec,
                     "bookmarks": [dict(r) for r in c.execute("SELECT t.id,t.title FROM bm JOIN topics t ON t.id=bm.topic")], "notes": [dict(r) for r in c.execute("SELECT t.id,t.title,n.text FROM notes n JOIN topics t ON t.id=n.topic WHERE n.text!=''")]}
+        if path.startswith("/api/r/"): return reader_api(c, path, g, body)
         return {"error": "not found"}
     finally: c.close()
+
+
+# ================= Textbook reader: full text of the user's own PDF, built on the device =================
+import difflib, zlib, struct
+RSCHEMA = """
+CREATE TABLE IF NOT EXISTS rbooks(id INTEGER PRIMARY KEY, title TEXT, file TEXT, pdf_pages INT, offset INT, status TEXT, next_page INT, msg TEXT, nblocks INT, started REAL, finished REAL, report TEXT);
+CREATE TABLE IF NOT EXISTS rtoc(id INTEGER PRIMARY KEY, rbook INT, level INT, kind TEXT, title TEXT, page INT, ord INT, parent INT, anchor INT, chapter INT);
+CREATE TABLE IF NOT EXISTS rblocks(id INTEGER PRIMARY KEY, rbook INT, page INT, seq INT, kind TEXT, html TEXT, plain TEXT, meta TEXT, chapter INT, anchor INT);
+CREATE TABLE IF NOT EXISTS rstate(k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS rprog(chapter INT PRIMARY KEY, frac REAL, done INT, ts REAL);
+CREATE TABLE IF NOT EXISTS rbm(id INTEGER PRIMARY KEY, block INT UNIQUE, chapter INT, page INT, label TEXT, ts REAL);
+CREATE INDEX IF NOT EXISTS i_rb ON rblocks(rbook, chapter, seq);
+CREATE INDEX IF NOT EXISTS i_rbp ON rblocks(rbook, page);
+"""
+# ---------- low-level: fragments -> lines ----------
+def frags_of(page, imgs=None):
+    out = []
+    def v(text, cm, tm, fd, fs):
+        if not text.strip(): return
+        sz = fs * ((tm[0] ** 2 + tm[1] ** 2) ** .5) * ((cm[0] ** 2 + cm[1] ** 2) ** .5)
+        if sz < 3: return                      # hidden anchor text
+        x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]; y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+        fn = str((fd or {}).get("/BaseFont", "")).split("+")[-1]
+        out.append((x, y, round(sz, 1), ("Bold" in fn or "Black" in fn), ("Italic" in fn or "Oblique" in fn), text))
+    def ob(op, args, cm, tm):
+        if imgs is not None and op == b"Do" and args:
+            imgs.append((str(args[0]), cm[4], cm[5], cm[0], cm[3]))
+    page.extract_text(visitor_text=v, visitor_operand_before=ob)
+    return out
+def build_lines(fr, H, top=48, bottom=42):
+    items, margin = [], []
+    for x, y, sz, b, i, tx in fr:
+        if y > H - top or y < bottom: margin.append((x, y, sz, tx)); continue
+        items.append((x, y, sz, b, i, tx.replace("\n", " ").replace("\xa0", " ")))
+    items.sort(key=lambda f: (-f[1], f[0])); groups = []
+    for f in items:
+        if groups and groups[-1][-1][1] - f[1] <= max(1.6, .4 * f[2]): groups[-1].append(f)
+        else: groups.append([f])
+    lines = []
+    for g in groups:
+        g.sort(key=lambda f: f[0]); base = max(g, key=lambda f: len(f[5].strip()))[1]; mx = max(f[2] for f in g); segs = []
+        for x, y, sz, b, i, t in g:
+            fl = "sup" if (sz <= .85 * mx and y - base > 1.0) else "sub" if (sz <= .85 * mx and base - y > 1.2) else ""
+            segs.append((t, b, i, fl))
+        lines.append({"y": base, "x0": g[0][0], "sz": mx, "segs": segs, "fr": [(f[0], f[2], f[5]) for f in g]})
+    return lines, margin
+def ltext(L): return re.sub(r"\s+", " ", "".join(s[0] for s in L["segs"])).strip()
+def bold_frac(L):
+    n = sum(len(s[0].strip()) for s in L["segs"]) or 1
+    return sum(len(s[0].strip()) for s in L["segs"] if s[1]) / n
+# ---------- table of contents -> tree ----------
+TOC_LINE = re.compile(r"^(.*\S),\s*(\d{1,4})$")
+# ---------- TOC tree (fixed wrapping) ----------
+def parse_toc_tree(rd):
+    rows = []; carry = None; tocpages = []
+    START = re.compile(r"^(\d{1,2}\.\s|[IVX]{1,6}\.\s|PART\s|Questions|Appendix)")
+    for pi in range(3, 32):
+        pg = rd.pages[pi]; H = float(pg.mediabox.height); lines, _ = build_lines(frags_of(pg), H)
+        page_rows = []
+        for L in lines:
+            t = ltext(L)
+            if not t or t.lower() == "contents": continue
+            if carry and not START.match(t): t = carry[1] + " " + t; x0 = carry[0]
+            else: x0 = L["x0"]
+            carry = None
+            m = TOC_LINE.match(t)
+            if m: page_rows.append((x0, m.group(1).strip(), int(m.group(2))))
+            else: carry = (x0, t)
+        if len(page_rows) >= 6: rows += page_rows; tocpages.append(pi)
+        elif tocpages: break
+    return rows, tocpages
+def toc_entries(rows):
+    ents = []
+    for x0, t, pg in rows:
+        t = re.sub(r"([,;:])(?=[A-Za-z])", r"\1 ", re.sub(r"(?<=[A-Za-z])- (?=[A-Z])", "-", t))
+        if re.match(r"^PART\s+\d+\.", t): lvl, kind, title = 0, "part", re.sub(r"^PART\s+\d+\.\s*", "", t)
+        elif re.match(r"^\d{1,2}\.\s", t): lvl, kind, title = (1, "chapter", t) if x0 < 63 else (2, "section", t)
+        elif re.match(r"^[IVX]{1,6}\.\s", t): lvl, kind, title = 3, "sub", t
+        elif t.startswith("Questions and answers"): lvl, kind, title = 2, "qa", t
+        elif t.startswith("Appendix"): lvl, kind, title = 2, "appendix", t
+        elif x0 < 63 and t.lower().startswith("index"): lvl, kind, title = 1, "back", t
+        else: lvl, kind, title = 2, "section", t
+        ents.append({"level": lvl, "kind": kind, "title": title, "page": pg})
+    return ents
+# ---------- page -> blocks ----------
+OK_SIZES = (7.5, 8.0, 8.5, 9.5, 10.0)
+CHAPTER_KEYS = set()
+def std(sz): return sz >= 12 or any(abs(sz - a) <= .12 for a in OK_SIZES)
+ROM = re.compile(r"^[IVX]{1,6}\.\s"); ARA = re.compile(r"^\d{1,2}\.\s"); LET = re.compile(r"^[A-Z]\.\s")
+CAPT = re.compile(r"^(Table|Figure|Box)\s*\d+(\.\d+)?"); SENT_END = re.compile(r"[.!?:;)\]\u201d\"]\s*$")
+def esc(t): return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+def inline(segs, plain=False):
+    out = []
+    for sg in segs:
+        t, b, i = sg[0], sg[1], sg[2]; fl = sg[3] if len(sg) > 3 else ""
+        if not t: continue
+        if out and out[-1][1:] == [b, i, fl]: out[-1][0] += t
+        else: out.append([t, b, i, fl])
+    h = ""
+    for t, b, i, fl in out:
+        e = esc(t)
+        if not plain and t.strip():
+            if b and i: e = "<b><i>" + e + "</i></b>"
+            elif b: e = "<b>" + e + "</b>"
+            elif i: e = "<i>" + e + "</i>"
+            if fl: e = "<%s>%s</%s>" % (fl, e, fl)
+        h += e
+    return re.sub(r"[ ]{2,}", " ", h).strip()
+def strip_tags(h): return re.sub(r"<[^>]+>", "", h).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+def outline_txt(L):
+    cs = [c["t"].strip() for c in cells_of(L)]; txt = re.sub(r"\s+", " ", " ".join(cs)).strip(); m = re.match(r"^(.*[^\d\s])\s*(\d{1,4})$", txt)
+    return esc(m.group(1) + "  \u00b7\u00b7\u00b7  " + m.group(2)) if m else esc(txt)
+def cells_of(L, colx=None, k=.44):
+    fr = sorted(L["fr"], key=lambda f: f[0]); cells = []
+    for x, sz, t in fr:
+        newcol = bool(colx) and any(abs(x - c) <= 3.5 for c in colx)
+        if cells and not newcol and x - cells[-1]["end"] <= 6.5: cells[-1]["t"] += t; cells[-1]["end"] = x + len(t) * sz * k
+        else: cells.append({"x": x, "t": t, "end": x + len(t) * sz * k})
+    return cells
+def page_blocks(fr, H, outline=False, each_line=False):
+    lines, margin = build_lines(fr, H)
+    blocks, graphic = [], 0
+    def add(kind, segs=None, html=None, meta=None, x0=0, **kw):
+        h = html if html is not None else inline(segs)
+        if not strip_tags(h).strip() and kind not in ("fig", "table"): return None
+        b = {"kind": kind, "html": h, "plain": strip_tags(h), "meta": meta, "x0": x0}; b.update(kw); blocks.append(b); return b
+    if not lines: return blocks, margin, graphic
+    if each_line:
+        for L in lines: add("li", segs=L["segs"], x0=L["x0"])
+        return blocks, margin, graphic
+    big = [L for L in lines if L["sz"] >= 12 and L["y"] > H * .62]
+    tl = [re.sub(r"\s+", " ", " ".join(c["t"].strip() for c in cells_of(L))).strip() for L in big]; joined = " ".join(tl); jn = _nk(joined)
+    if big and (re.match(r"^part\s*\d", joined, re.I) or any(k and k[:18] in jn for k in CHAPTER_KEYS)):       # chapter / part opener page
+        ni = next((k for k, x in enumerate(tl) if re.match(r"^\d{1,2}\s+\S", x)), None)
+        if ni is None: ni = 0 if not re.match(r"^part\s*\d", tl[0], re.I) else len(tl)
+        if ni > 0: add("part", html=esc(" ".join(tl[:ni])))
+        if ni < len(tl):
+            ch = " ".join(tl[ni:]); m = re.match(r"^(\d{1,2})\s+(.*)$", ch); add("h1", html=esc((m.group(1) + ". " + m.group(2)) if m else ch))
+        note = []
+        for L in lines:
+            if L["sz"] >= 12: continue
+            if L["y"] < 110 and L["sz"] <= 7.6: note.append(ltext(L))
+            else:
+                cs = [c["t"].strip() for c in cells_of(L)]; txt = re.sub(r"\s+", " ", " ".join(cs[:-1] if len(cs) > 1 and cs[-1].isdigit() else cs)).strip()
+                add("outline", html=outline_txt(L), x0=L["x0"], bold=bold_frac(L) > .6)
+        if note: add("note", html=esc(" ".join(note)))
+        return blocks, margin, graphic
+    body = [L for L in lines if std(L["sz"])]
+    gaps = sorted(a["y"] - b["y"] for a, b in zip(body, body[1:]) if 6 < a["y"] - b["y"] < 16)
+    lead = gaps[len(gaps) // 2] if gaps else 10.4
+    left = min([L["x0"] for L in body if len(ltext(L)) > 40] or [54])
+    cur = None; prev = None; mode = None; table = None; capblk = None; outline_mode = outline
+    def close():
+        nonlocal cur, table
+        if cur: add(cur["kind"], segs=cur["segs"], x0=cur["x0"], cont=cur.get("cont", False), small=cur.get("small", False)); cur = None
+        if table:
+            Ls = table.get("lines", []); starts = Counter()
+            for L_ in Ls:
+                pe = None
+                for x_, sz_, t_ in sorted(L_["fr"], key=lambda f: f[0]):
+                    if pe is None or x_ - pe > 10: starts[round(x_ / 3)] += 1
+                    pe = x_ + len(t_) * sz_ * .44
+            colx = [k_ * 3 for k_, v_ in starts.items() if v_ >= 2]
+            table["rows"] = [[{"x": c["x"], "t": c["t"], "b": 1 if bold_frac(L_) > .9 else 0, "i": 0} for c in cells_of(L_, colx)] for L_ in Ls]
+            rows = table["rows"]
+            if rows:
+                xs = sorted({round(c["x"]) for r in rows for c in r})
+                cols = []
+                for x in xs:
+                    if cols and x - cols[-1] <= 8: continue
+                    cols.append(x)
+                def ci(x): return max([k for k, c in enumerate(cols) if c <= x + 8] or [0])
+                out = []
+                for r in rows:
+                    rr = {}
+                    for c in r: rr[ci(c["x"])] = (rr.get(ci(c["x"]), "") + " " + inline([(c["t"], c["b"], c["i"])])).strip()
+                    out.append({"c": rr, "ind": max(0, round((r[0]["x"] - cols[0]) / 7.5))})
+                multi = len(cols) >= 2 and sum(1 for r in out if len(r["c"]) >= 2) >= 2
+                add("table", html="", meta={"cols": len(cols) if multi else 1, "rows": out if multi else [{"c": {0: v["c"][min(v["c"])]}, "ind": v["ind"]} if len(v["c"]) == 1 else {"c": {0: " ".join(v["c"][k] for k in sorted(v["c"]))}, "ind": v["ind"]} for v in out]}, plain=" ".join(" ".join(strip_tags(str(x)) for x in r["c"].values()) for r in out))
+            table = None
+    for L in lines:
+        sz = L["sz"]; t = ltext(L)
+        if not t: continue
+        if sz >= 12:
+            if L["y"] > H * .7: close(); add("h1", html=esc(t)); prev = L
+            else: graphic += 1
+            continue
+        if not std(sz) and not (table is not None and 5.5 <= sz <= 9.2): graphic += 1; continue
+        bf = bold_frac(L); first_bold = L["segs"][0][1]
+        if outline_mode:
+            up = sum(1 for ch in t if ch.isupper()) / max(1, sum(1 for ch in t if ch.isalpha()))
+            if bf >= .9 and sz >= 9.4 and up > .8: outline_mode = False
+            else:
+                cs = [c["t"].strip() for c in cells_of(L)]; txt = re.sub(r"\s+", " ", " ".join(cs[:-1] if len(cs) > 1 and cs[-1].isdigit() else cs)).strip()
+                add("outline", html=outline_txt(L), x0=L["x0"], bold=bf > .6); continue
+        if CAPT.match(t) and first_bold and sz <= 8.0:           # table / figure caption
+            if capblk: add("cap" if capblk["type"] == "table" else "fig", segs=capblk["segs"], meta={"type": capblk["type"], "y0": capblk["y0"]}); capblk = None
+            close(); capblk = {"type": CAPT.match(t).group(1).lower(), "segs": list(L["segs"]), "y": L["y"], "y0": L["y"]}; mode = "cap"; prev = L; continue
+        if mode == "cap":
+            if L["y"] >= capblk["y"] - 1.6 * lead and sz <= 8.0 and not (bf > .9 and len(t) < 60 and capblk["type"] == "table"): capblk["segs"].append((" ", 0, 0)); capblk["segs"] += L["segs"]; capblk["y"] = L["y"]; prev = L; continue
+            add("cap" if capblk["type"] == "table" else "fig", segs=capblk["segs"], meta={"type": capblk["type"], "y0": capblk["y0"]})
+            mode = "table" if capblk["type"] == "table" else None; table = {"rows": [], "lines": []} if mode == "table" else None; capblk = None
+        if mode == "table":
+            ends = (sz >= 8.4 and bf < .5 and L["x0"] <= left + 3 and prev is not None and prev["y"] - L["y"] > 1.5 * lead) or (bf > .9 and sz >= 9.4) or (len(t) > 100 and t.endswith(".") and L["x0"] <= left + 3 and len(L["fr"]) <= 2 and bool(table["lines"]))
+            if not ends:
+                table["lines"].append(L); prev = L; continue
+            close(); mode = None
+        # headings
+        if bf >= .9 and len(t) <= 160 and sz >= 8.4:
+            up = sum(1 for ch in t if ch.isupper()) / max(1, sum(1 for ch in t if ch.isalpha()))
+            kind = "h2" if (sz >= 9.4 and up > .8) else "h4" if ROM.match(t) else "h3" if (ARA.match(t) or sz >= 9.4) else "h5" if (LET.match(t) or sz >= 8.4) else None
+            if kind:
+                if cur and cur["kind"] == kind and cur.get("head") and prev is not None and prev["y"] - L["y"] <= 1.4 * lead and not (ARA.match(t) or ROM.match(t) or LET.match(t)): cur["segs"].append((" ", 0, 0)); cur["segs"] += [(q[0], 0, 0) for q in L["segs"]]; prev = L; continue
+                close(); cur = {"kind": kind, "segs": [(q[0], 0, 0) for q in L["segs"]], "x0": L["x0"], "head": True}; prev = L; continue
+        bullet = t[:1] in "\u2022\u25aa\u25e6" 
+        gap = (prev["y"] - L["y"]) if prev is not None else 0
+        newp = cur is None or cur.get("head") or bullet or gap > 1.5 * lead or (L["x0"] > prev["x0"] + 4 and SENT_END.search(ltext(prev) or "")) or (cur["kind"] == "li" and L["x0"] <= left + 2 and not bullet and SENT_END.search(ltext(prev) or ""))
+        if newp:
+            close(); segs = [tuple(q) for q in L["segs"]]
+            if bullet: segs[0] = (segs[0][0].lstrip("\u2022\u25aa\u25e6 "), segs[0][1], segs[0][2], segs[0][3] if len(segs[0]) > 3 else "")
+            cur = {"kind": "li" if bullet else "p", "segs": segs, "x0": L["x0"], "small": sz < 8.2, "cont": (prev is None and L["x0"] <= left + 2 and not bullet)}
+        else: cur["segs"].append((" ", 0, 0)); cur["segs"] += L["segs"]
+        prev = L
+    close()
+    if mode == "cap" and capblk: add("cap" if capblk["type"] == "table" else "fig", segs=capblk["segs"], meta={"type": capblk["type"], "y0": capblk["y0"]})
+    return blocks, margin, graphic
+
+def page_images(pg):
+    try:
+        xo = pg["/Resources"]["/XObject"].get_object(); out = {}
+        for k, v in xo.items():
+            o = v.get_object()
+            if o.get("/Subtype") == "/Image": out[str(k)] = (int(o.get("/Width", 0)), int(o.get("/Height", 0)))
+        return out
+    except Exception: return {}
+def detect_pdf_offset(rd):
+    votes = Counter(); n = len(rd.pages)
+    for pi in range(40, n - 10, max(1, (n - 50) // 28)):
+        pg = rd.pages[pi]; _, margin = build_lines(frags_of(pg), float(pg.mediabox.height))
+        for x, y, sz, tx in margin:
+            t = tx.strip(); m = re.match(r"^(\d{1,4})\b", t) or re.search(r"\b(\d{1,4})$", t)
+            if m and 1 <= int(m.group(1)) <= pi + 1: votes[pi + 1 - int(m.group(1))] += 1; break
+    return votes.most_common(1)[0][0] if votes else 0
+HEAD_KINDS = {"part": ("part",), "chapter": ("h1",), "section": ("h3", "h2", "h4", "h5"), "sub": ("h4", "h3", "h5", "h2"), "qa": ("h2", "h3", "h5", "h4"),
+              "appendix": ("h3", "h5", "h2", "h4"), "back": ("h1", "h2", "h3", "h4", "h5", "li", "p")}
+def _nk(t): return re.sub(r"[^a-z0-9]+", "", re.sub(r"^(part\s+\d+\.?\s*|\d{1,2}\.\s*|[ivx]{1,6}\.\s*|[a-z]\.\s*)", "", re.sub(r"\([^)]*\)", "", t.strip().lower())))
+def link_toc(c, bid):
+    ents = [dict(r) for r in c.execute("SELECT * FROM rtoc WHERE rbook=? AND ord>=0 ORDER BY ord", (bid,))]
+    bl = c.execute("SELECT id,page,kind,plain FROM rblocks WHERE rbook=? ORDER BY seq", (bid,)).fetchall()
+    ptr, found, approx, missing = 0, {}, 0, []
+    for e in ents:
+        key = _nk(e["title"]); kinds = HEAD_KINDS.get(e["kind"], HEAD_KINDS["section"]); hit = None
+        for k in range(ptr, len(bl)):
+            b = bl[k]
+            if b["page"] > e["page"] + 6: break
+            if b["page"] < e["page"] - 1 or b["kind"] not in kinds: continue
+            bk = _nk(b["plain"][:len(e["title"]) + 25])
+            if key and (bk.startswith(key[:30]) or difflib.SequenceMatcher(None, key, bk[:len(key) + 6]).ratio() >= .85): hit = k; break
+        if hit is None:
+            approx += 1; missing.append(e["title"][:60])
+            for k in range(ptr, len(bl)):
+                if bl[k]["page"] >= e["page"]: hit = k; break
+        if hit is not None: found[e["id"]] = hit; ptr = hit
+    starts = []
+    for e in ents:
+        if e["level"] == 1 and e["id"] in found:
+            s = found[e["id"]]
+            if s > 0 and bl[s - 1]["kind"] == "part": s -= 1
+            starts.append((s, e["id"]))
+    starts.sort()
+    if bl and (not starts or starts[0][0] > 0):
+        fid = c.execute("INSERT INTO rtoc(rbook,level,kind,title,page,ord,parent) VALUES(?,?,?,?,?,?,0)", (bid, 1, "front", "Front matter", bl[0]["page"], -1)).lastrowid; starts.insert(0, (0, fid))
+    owner = {}
+    for n_, (s, cid) in enumerate(starts):
+        e_ = starts[n_ + 1][0] if n_ + 1 < len(starts) else len(bl)
+        if e_ > s:
+            c.execute("UPDATE rblocks SET chapter=? WHERE id>=? AND id<=?", (cid, bl[s]["id"], bl[e_ - 1]["id"]))
+            for k in range(s, e_): owner[k] = cid
+    for e in ents:
+        k = found.get(e["id"])
+        if k is None: continue
+        c.execute("UPDATE rtoc SET anchor=?, chapter=? WHERE id=?", (bl[k]["id"], owner.get(k, 0), e["id"]))
+        c.execute("UPDATE rblocks SET anchor=? WHERE id=?", (e["id"], bl[k]["id"]))
+    return {"entries": len(ents), "approx": approx, "approx_titles": missing[:25], "blocks": len(bl)}
+def ingest(path):
+    try:
+        from pypdf import PdfReader
+        STATUS.update(state="working", kind="reader", msg="Opening the PDF...", pct=0)
+        c = db(); row = c.execute("SELECT * FROM rbooks WHERE file=? ORDER BY id DESC", (path,)).fetchone()
+        if row and row["status"] == "done": STATUS.update(state="done", msg="This book is already in the reader.", pct=100); return
+        rd = PdfReader(open(path, "rb")); n = len(rd.pages)
+        if row: bid, start, off = row["id"], row["next_page"], row["offset"]; tocpages = [int(x) for x in json.loads(row["report"] or "{}").get("tocpages", [])]
+        else:
+            STATUS["msg"] = "Reading the table of contents..."; off = detect_pdf_offset(rd); rows, tocpages = parse_toc_tree(rd); ents = toc_entries(rows)
+            md = rd.metadata; title = (md.title if md and md.title else None) or os.path.splitext(os.path.basename(path))[0].replace("_", " ")
+            bid = c.execute("INSERT INTO rbooks(title,file,pdf_pages,offset,status,next_page,started,report) VALUES(?,?,?,?,?,?,?,?)", (title, path, n, off, "ingesting", 0, time.time(), json.dumps({"tocpages": tocpages}))).lastrowid
+            stack = []
+            for k, e in enumerate(ents):
+                while stack and stack[-1][0] >= e["level"]: stack.pop()
+                tid = c.execute("INSERT INTO rtoc(rbook,level,kind,title,page,ord,parent) VALUES(?,?,?,?,?,?,?)", (bid, e["level"], e["kind"], e["title"], e["page"], k, stack[-1][1] if stack else 0)).lastrowid; stack.append((e["level"], tid))
+            c.commit(); start = 0
+        CHAPTER_KEYS.clear(); CHAPTER_KEYS.update(_nk(r[0]) for r in c.execute("SELECT title FROM rtoc WHERE rbook=? AND kind='chapter'", (bid,)))
+        idx = c.execute("SELECT MIN(page) FROM rtoc WHERE rbook=? AND kind='back' AND lower(title) LIKE 'index%'", (bid,)).fetchone()[0] or 10 ** 9
+        last = c.execute("SELECT id,kind,html,plain FROM rblocks WHERE rbook=? ORDER BY seq DESC LIMIT 1", (bid,)).fetchone()
+        lastp = {"id": last["id"], "html": last["html"], "plain": last["plain"]} if last and last["kind"] == "p" and not SENT_END.search(last["plain"]) else None
+        seq = c.execute("SELECT COALESCE(MAX(seq),0) FROM rblocks WHERE rbook=?", (bid,)).fetchone()[0]; opener_prev = False
+        for pi in range(start, n):
+            printed = pi + 1 - off
+            if pi in tocpages: continue
+            pg = rd.pages[pi]; H = float(pg.mediabox.height); imgs = []; fr = frags_of(pg, imgs)
+            if printed >= idx:
+                W = float(pg.mediabox.width); blocks = page_blocks([f for f in fr if f[0] < W / 2], H, each_line=True)[0] + page_blocks([f for f in fr if f[0] >= W / 2], H, each_line=True)[0]
+            else: blocks = page_blocks(fr, H, outline=opener_prev)[0]
+            opener_prev = any(b["kind"] == "h1" for b in blocks) and any(b["kind"] == "outline" for b in blocks)
+            dims = page_images(pg) if imgs else {}; used = set()
+            for b in blocks:                                           # attach drawn images to the figure caption just below them
+                if b["kind"] == "fig":
+                    best = None
+                    for im in imgs:
+                        if im[0] in dims and im[0] not in used and im[2] >= b["meta"]["y0"] - 4 and (best is None or im[2] < best[2]): best = im
+                    if best: used.add(best[0]); b["meta"]["imgs"] = [{"n": best[0], "w": dims[best[0]][0], "h": dims[best[0]][1]}]
+                    b["meta"]["pdf"] = pi
+            if lastp and blocks and blocks[0]["kind"] == "p" and blocks[0].get("cont"):   # paragraph continued from the previous page
+                b0 = blocks.pop(0); lastp["html"] = (lastp["html"] + " " + b0["html"]).strip(); lastp["plain"] = (lastp["plain"] + " " + b0["plain"]).strip()
+                c.execute("UPDATE rblocks SET html=?, plain=? WHERE id=?", (lastp["html"], lastp["plain"], lastp["id"]))
+            lastp = None
+            for b in blocks:
+                seq += 1; meta = b["meta"] if b["meta"] is not None else ({"x0": round(b["x0"]), "bold": b.get("bold", False)} if b["kind"] in ("outline", "li") else None)
+                bid_ = c.execute("INSERT INTO rblocks(rbook,page,seq,kind,html,plain,meta) VALUES(?,?,?,?,?,?,?)", (bid, printed, seq, b["kind"], b["html"], b["plain"], json.dumps(meta) if meta is not None else None)).lastrowid
+                lastp = {"id": bid_, "html": b["html"], "plain": b["plain"]} if (b is blocks[-1] and b["kind"] == "p" and not SENT_END.search(b["plain"])) else None
+            if pi % 10 == 0:
+                c.execute("UPDATE rbooks SET next_page=? WHERE id=?", (pi + 1, bid)); c.commit(); STATUS.update(msg=f"Reading the book: page {pi + 1} of {n}", pct=int(100 * pi / n))
+        STATUS.update(msg="Linking chapters and sections...", pct=99); rep_ = link_toc(c, bid); rep_["hyphens_fixed"] = fix_hyphens(c, bid)
+        c.execute("UPDATE rbooks SET status='done', next_page=?, finished=?, nblocks=?, report=? WHERE id=?", (n, time.time(), rep_["blocks"], json.dumps({"tocpages": tocpages, **rep_}), bid)); c.commit(); c.close()
+        STATUS.update(state="done", msg=f"Textbook ready: {rep_['blocks']} blocks from {n} PDF pages", pct=100)
+    except Exception as e:
+        import traceback; log("reader ingest failed: " + traceback.format_exc()[-800:])
+        STATUS.update(state="error", msg="Could not read the whole book: " + repr(e)[:150] + " (it will resume next time)")
+STOPB = {"or", "and", "to", "versus", "vs", "nor", "but", "than", "for"}
+def fix_hyphens(c, bid):
+    pat = re.compile(r"([A-Za-z]{2,})- ([a-z]{2,})"); whole, comp = Counter(), Counter()
+    rows = c.execute("SELECT id,html FROM rblocks WHERE rbook=? AND html LIKE '%- %' AND kind!='table'", (bid,)).fetchall()
+    for r in c.execute("SELECT plain FROM rblocks WHERE rbook=? AND kind IN ('p','li','h3','h4','h5','cap','fig')", (bid,)):
+        t = r[0]
+        for w in re.findall(r"[A-Za-z]{2,}", pat.sub(" ", t)): whole[w.lower()] += 1
+        for a, b in re.findall(r"([A-Za-z]{2,})-([a-z]{2,})", t): comp[(a.lower(), b)] += 1
+    def dec(m):
+        a, b = m.group(1), m.group(2)
+        if b in STOPB: return m.group(0)
+        ab = (a + b).lower(); k = comp[(a.lower(), b)]
+        if k and k >= whole[ab]: return a + "-" + b
+        if whole[ab]: return a + b
+        if whole[a.lower()] >= 3 or a.isupper(): return a + "-" + b
+        return a + b
+    n = 0
+    for r in rows:
+        new = pat.sub(dec, re.sub(r"(?<=[A-Za-z])- (?=[A-Z])", "-", r["html"]))
+        if new != r["html"]: c.execute("UPDATE rblocks SET html=?, plain=? WHERE id=?", (new, strip_tags(new), r["id"])); n += 1
+    return n
+def resume_ingest():
+    c = db(); r = c.execute("SELECT file FROM rbooks WHERE status='ingesting' ORDER BY id DESC LIMIT 1").fetchone(); c.close()
+    if r and os.path.exists(r["file"]): threading.Thread(target=ingest, args=(r["file"],), daemon=True).start()
+def run_import(path):
+    c = db(); has = c.execute("SELECT COUNT(*) FROM topics").fetchone()[0] > 0; c.close()
+    if not has: process(path)
+    ingest(path)
+# ----- figures, extracted on demand from the user's PDF (no image library needed)
+FIG_LOCK = threading.Lock(); FIG = {"rd": None, "path": None}
+def _png(w, h, nc, data, pal=None):
+    def ch(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    raw = b"".join(b"\x00" + data[r * w * nc:(r + 1) * w * nc] for r in range(h))
+    return b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 3 if pal else (0 if nc == 1 else 2), 0, 0, 0)) + (ch(b"PLTE", pal) if pal else b"") + ch(b"IDAT", zlib.compress(raw, 6)) + ch(b"IEND", b"")
+def image_bytes(o):
+    flt = o.get("/Filter"); flt = str(flt[-1] if isinstance(flt, list) and flt else flt)
+    w, h, bpc = int(o["/Width"]), int(o["/Height"]), int(o.get("/BitsPerComponent", 8))
+    data = o.get_data()
+    if "DCT" in flt or data[:2] == b"\xff\xd8": return "image/jpeg", data
+    if "JPX" in flt: return "image/jp2", data
+    cs = o.get("/ColorSpace"); pal = None
+    if isinstance(cs, list) or hasattr(cs, "__getitem__") and not isinstance(cs, str):
+        try:
+            nm = str(cs[0])
+            if nm == "/Indexed":
+                lk = cs[3].get_object(); pal = lk.get_data() if hasattr(lk, "get_data") else bytes(lk, "latin-1") if isinstance(lk, str) else bytes(lk); nc = 1
+            elif nm == "/ICCBased": nc = int(cs[1].get_object().get("/N", 3))
+            else: nc = {"/DeviceGray": 1, "/CalGray": 1}.get(nm, 3)
+        except Exception: return None
+    else: nc = {"/DeviceGray": 1}.get(str(cs), 3)
+    if bpc != 8 or nc not in (1, 3) or len(data) < w * h * nc: return None
+    return "image/png", _png(w, h, nc, data, pal)
+def figure(path, pdf_index, name):
+    cache = os.path.join(DATA, "figs"); os.makedirs(cache, exist_ok=True); key = os.path.join(cache, f"{pdf_index}_{re.sub(r'[^A-Za-z0-9]', '', name)}")
+    for ext, mt in ((".png", "image/png"), (".jpg", "image/jpeg"), (".jp2", "image/jp2")):
+        if os.path.exists(key + ext): return mt, open(key + ext, "rb").read()
+    with FIG_LOCK:
+        from pypdf import PdfReader
+        if FIG["path"] != path: FIG["rd"] = PdfReader(open(path, "rb")); FIG["path"] = path
+        o = FIG["rd"].pages[pdf_index]["/Resources"]["/XObject"][name].get_object(); r = image_bytes(o)
+    if r: open(key + {"image/png": ".png", "image/jpeg": ".jpg", "image/jp2": ".jp2"}[r[0]], "wb").write(r[1])
+    return r
+# ----- reader API
+def cur_book(c): return c.execute("SELECT * FROM rbooks ORDER BY id DESC LIMIT 1").fetchone()
+def reader_api(c, path, g, body):
+    rb = cur_book(c)
+    if path == "/api/r/toc":
+        if not rb: return {"book": None, "toc": []}
+        prog = {r["chapter"]: dict(r) for r in c.execute("SELECT * FROM rprog")}; cnt = {r[0]: r[1] for r in c.execute("SELECT chapter,COUNT(*) FROM rblocks WHERE rbook=? GROUP BY chapter", (rb["id"],))}; toc = []
+        for r in c.execute("SELECT * FROM rtoc WHERE rbook=? ORDER BY ord", (rb["id"],)):
+            d = dict(r); p = prog.get(r["id"]); d["frac"] = p["frac"] if p else 0; d["done"] = p["done"] if p else 0; d["n"] = cnt.get(r["id"], 0); toc.append(d)
+        st = {r["k"]: r["v"] for r in c.execute("SELECT * FROM rstate")}; b = dict(rb); b.pop("file", None)
+        return {"book": b, "toc": toc, "last": json.loads(st.get("last", "null")), "hist": json.loads(st.get("hist", "[]"))}
+    need(rb, "no textbook has been read yet")
+    if path == "/api/r/chapter":
+        cid = toint(g("id"), 1, 10 ** 9, "id"); ch = c.execute("SELECT * FROM rtoc WHERE id=?", (cid,)).fetchone(); need(ch, "chapter not found")
+        blocks = [{"id": r["id"], "page": r["page"], "kind": r["kind"], "html": r["html"], "meta": json.loads(r["meta"]) if r["meta"] else None, "anchor": r["anchor"]} for r in c.execute("SELECT id,page,kind,html,meta,anchor FROM rblocks WHERE rbook=? AND chapter=? ORDER BY seq", (rb["id"], cid))]
+        secs = [dict(r) for r in c.execute("SELECT id,level,kind,title,page,anchor FROM rtoc WHERE rbook=? AND chapter=? AND level>=2 AND anchor IS NOT NULL ORDER BY ord", (rb["id"], cid))]
+        chs = [r[0] for r in c.execute("SELECT id FROM rtoc WHERE rbook=? AND level=1 ORDER BY ord", (rb["id"],))]; i = chs.index(cid) if cid in chs else -1
+        pr = c.execute("SELECT * FROM rprog WHERE chapter=?", (cid,)).fetchone()
+        return {"chapter": dict(ch), "blocks": blocks, "sections": secs, "prev": chs[i - 1] if i > 0 else None, "next": chs[i + 1] if 0 <= i < len(chs) - 1 else None,
+                "last": json.loads(({r["k"]: r["v"] for r in c.execute("SELECT * FROM rstate")}).get("last", "null")), "frac": pr["frac"] if pr else 0, "done": pr["done"] if pr else 0, "bms": [r[0] for r in c.execute("SELECT block FROM rbm WHERE chapter=?", (cid,))], "book": rb["title"]}
+    if path == "/api/r/locate":
+        p = toint(g("page"), -50, 10 ** 5, "page"); r = c.execute("SELECT id,chapter FROM rblocks WHERE rbook=? AND page>=? AND chapter IS NOT NULL ORDER BY seq LIMIT 1", (rb["id"], p)).fetchone(); need(r, "page not found")
+        return {"block": r["id"], "chapter": r["chapter"]}
+    if path == "/api/r/search":
+        q = g("q", "").strip(); need(2 <= len(q) <= 100, "query must be 2-100 characters"); out = []
+        for r in c.execute("SELECT b.id,b.page,b.chapter,b.plain,t.title FROM rblocks b LEFT JOIN rtoc t ON t.id=b.chapter WHERE b.rbook=? AND b.plain LIKE ? ORDER BY b.seq LIMIT 80", (rb["id"], f"%{q}%")):
+            i = r["plain"].lower().find(q.lower()); out.append({"block": r["id"], "chapter": r["chapter"], "title": r["title"], "page": r["page"], "pre": r["plain"][max(0, i - 70):i], "hit": r["plain"][i:i + len(q)], "post": r["plain"][i + len(q):i + len(q) + 110]})
+        return {"q": q, "results": out}
+    if path == "/api/r/pos":
+        cid = toint(body.get("chapter"), 1, 10 ** 9, "chapter"); fr = max(0.0, min(1.0, float(body.get("frac", 0)))); blk = body.get("block"); old = c.execute("SELECT done FROM rprog WHERE chapter=?", (cid,)).fetchone()
+        c.execute("INSERT OR REPLACE INTO rprog VALUES(?,?,?,?)", (cid, fr, 1 if (old and old["done"]) or fr >= .97 else 0, time.time()))
+        st = {r["k"]: r["v"] for r in c.execute("SELECT * FROM rstate")}; hist = [h for h in json.loads(st.get("hist", "[]")) if h["chapter"] != cid]; hist.insert(0, {"chapter": cid, "ts": time.time()})
+        c.execute("INSERT OR REPLACE INTO rstate VALUES('last',?)", (json.dumps({"chapter": cid, "block": blk, "frac": fr, "ts": time.time()}),)); c.execute("INSERT OR REPLACE INTO rstate VALUES('hist',?)", (json.dumps(hist[:12]),)); c.commit(); return {"ok": 1}
+    if path == "/api/r/done":
+        cid = toint(body.get("chapter"), 1, 10 ** 9, "chapter"); d = 1 if body.get("done") else 0; old = c.execute("SELECT frac FROM rprog WHERE chapter=?", (cid,)).fetchone()
+        c.execute("INSERT OR REPLACE INTO rprog VALUES(?,?,?,?)", (cid, old["frac"] if old else 0, d, time.time())); c.commit(); return {"ok": 1}
+    if path == "/api/r/bm":
+        bid = toint(body.get("block"), 1, 10 ** 9, "block"); r = c.execute("SELECT id,chapter,page,plain,kind FROM rblocks WHERE id=?", (bid,)).fetchone(); need(r, "block not found")
+        if c.execute("SELECT 1 FROM rbm WHERE block=?", (bid,)).fetchone(): c.execute("DELETE FROM rbm WHERE block=?", (bid,)); on = False
+        else: c.execute("INSERT INTO rbm(block,chapter,page,label,ts) VALUES(?,?,?,?,?)", (bid, r["chapter"], r["page"], r["plain"][:90], time.time())); on = True
+        c.commit(); return {"ok": 1, "on": on}
+    if path == "/api/r/bms": return [dict(r) for r in c.execute("SELECT m.*,t.title FROM rbm m LEFT JOIN rtoc t ON t.id=m.chapter ORDER BY m.ts DESC LIMIT 100")]
+    return {"error": "not found"}
 
 class H(BaseHTTPRequestHandler):
     timeout = 300
@@ -327,6 +767,11 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         def go():
             u = urllib.parse.urlparse(self.path)
+            if u.path == "/api/r/fig":
+                q = urllib.parse.parse_qs(u.query); c = db(); rb = cur_book(c); c.close(); need(rb and os.path.exists(rb["file"]), "the original PDF is not available")
+                r = figure(rb["file"], toint(q.get("p", [0])[0], 0, 10 ** 5, "p"), "/" + q.get("n", [""])[0].lstrip("/"))
+                if not r: return self.send(404, {"error": "figure cannot be shown"})
+                return self.send(200, r[1], r[0])
             if u.path.startswith("/api/"): return self.send(200, api("GET", u.path, urllib.parse.parse_qs(u.query), {}))
             f = {"/": "index.html", "/manifest.json": "manifest.json"}.get(u.path) or (u.path[1:] if re.fullmatch(r"/icon-\d+\.png", u.path) else None)
             if f and os.path.exists(os.path.join(WWW, f)): return self.send(200, open(os.path.join(WWW, f), "rb").read(), {"html": "text/html; charset=utf-8", "json": "application/json", "png": "image/png"}[f.rsplit(".", 1)[1]])
@@ -355,17 +800,19 @@ class H(BaseHTTPRequestHandler):
         with open(dest, "rb") as f: is_pdf = f.read(5) == b"%PDF-"
         if n > 0 or not is_pdf:
             os.remove(dest); return self.send(400, {"error": "Upload incomplete or not a PDF file"})
-        threading.Thread(target=process, args=(dest,), daemon=True).start(); self.send(200, {"ok": 1})
+        STATUS.update(state="working", kind="reader", msg="Starting to read the book...", pct=0); threading.Thread(target=run_import, args=(dest,), daemon=True).start(); self.send(200, {"ok": 1})
 
 def serve_android(files_dir, www_dir, port=8000):
     """Called from the Android wrapper (Chaquopy)."""
     global DATA, DB, WWW
     DATA = os.path.join(files_dir, "data"); os.makedirs(DATA, exist_ok=True); DB = os.path.join(DATA, "smartcardio.db"); WWW = www_dir
-    preload(WWW); init(); ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+    preload(WWW); init(); resume_ingest(); ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
 
 if __name__ == "__main__":
     preload(ROOT); init()
     if len(sys.argv) > 2 and sys.argv[1] == "--import": process(sys.argv[2]); print(STATUS); sys.exit()
+    if len(sys.argv) > 2 and sys.argv[1] == "--ingest": ingest(sys.argv[2]); print(STATUS); sys.exit()
+    resume_ingest()
     port = int(os.environ.get("PORT", 8000))
     print(f"SmartCardio by Al-Sakoti running: http://localhost:{port}" + ("  (LAN mode: other devices can connect)" if LAN else "  (this computer only; set SC_LAN=1 to allow phones on your Wi-Fi)"))
     ThreadingHTTPServer(("0.0.0.0" if LAN else "127.0.0.1", port), H).serve_forever()

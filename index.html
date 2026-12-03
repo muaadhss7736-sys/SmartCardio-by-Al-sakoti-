@@ -13,11 +13,41 @@ input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-
 .seg{display:flex;border:1px solid var(--ac);border-radius:10px;overflow:hidden;margin:0 0 10px}.seg button{flex:1;border-radius:0;background:transparent;color:var(--ac)}.seg button.on{background:var(--ac);color:#fff}
 .bar{height:6px;background:var(--bd);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}.fc{min-height:170px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:18px;cursor:pointer}
 .opt{display:block;width:100%;text-align:left;background:var(--card);color:var(--tx);border:1px solid var(--bd);margin:0 0 6px}.good{border-color:var(--ok)!important;background:rgba(26,127,75,.15)}.bad{border-color:var(--ac)!important;background:rgba(11,58,138,.18)}
-.src{font-size:12px;color:var(--mu)}html{-webkit-text-size-adjust:100%}body{overflow-wrap:anywhere}button{touch-action:manipulation}textarea{resize:vertical}</style></head><body>
-<header style="display:flex;align-items:center;gap:10px"><img src="/icon-64.png" width="40" height="40" style="border-radius:10px" alt=""><div><b>SmartCardio</b> <span style="opacity:.85">by Al-Sakoti</span><small id="sub">Medical learning from your textbook</small></div></header>
+.src{font-size:12px;color:var(--mu)}html{-webkit-text-size-adjust:100%}body{overflow-wrap:anywhere}button{touch-action:manipulation}textarea{resize:vertical}
+body.reading header,body.reading nav,body.reading footer{display:none!important}body.reading{padding-bottom:0}body.reading main{padding:0;max-width:none}
+.rd{--rbg:#fbfaf7;--rtx:#1c1c1e;--rmu:#6b6b70;--rbd:#e4dfd6;--rac:#0b3a8a;background:var(--rbg);color:var(--rtx);min-height:100vh}
+.rd.sepia{--rbg:#f4ecd8;--rtx:#3b2f1e;--rmu:#7a6a52;--rbd:#dccfb0;--rac:#8a4b0b}.rd.dark{--rbg:#121214;--rtx:#d9d7d2;--rmu:#9a98a0;--rbd:#2e2e34;--rac:#7fb0ff}
+.rbar{position:sticky;top:0;z-index:20;background:var(--rbg);border-bottom:1px solid var(--rbd);display:flex;align-items:center;gap:2px;padding:calc(4px + env(safe-area-inset-top)) 6px 4px;font-family:system-ui,sans-serif}
+.rbar button{background:transparent;color:var(--rtx);border:0;padding:8px 7px;font-size:16px;min-width:36px;border-radius:8px}.rbar button.on{color:var(--rac)}
+.rbar .t{flex:1;min-width:0;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--rmu);padding:0 4px}
+.rprog{position:sticky;top:calc(46px + env(safe-area-inset-top));height:3px;background:var(--rbd);z-index:19}.rprog i{display:block;height:100%;width:0;background:var(--rac)}
+.rfind{position:sticky;top:calc(49px + env(safe-area-inset-top));z-index:18;background:var(--rbg);border-bottom:1px solid var(--rbd);display:none;gap:6px;align-items:center;padding:6px 8px;font-family:system-ui,sans-serif}
+.rfind.on{display:flex}.rfind input{flex:1;margin:0;padding:8px}.rfind button{background:transparent;color:var(--rtx);border:1px solid var(--rbd);padding:7px 10px}.rfind span{font-size:12px;color:var(--rmu);white-space:nowrap}
+#rbody{max-width:680px;margin:0 auto;padding:12px 18px 30px;font-family:Georgia,"Noto Serif","Times New Roman",serif;font-size:var(--fs,17px);line-height:1.68;overflow-wrap:break-word;-webkit-hyphens:auto;hyphens:auto}
+#rbody p{margin:0 0 .85em}#rbody h1{font-size:1.55em;line-height:1.25;margin:.3em 0 .7em;color:var(--rac)}#rbody h2{font-size:1.04em;letter-spacing:.04em;margin:1.7em 0 .6em;padding-top:.6em;border-top:2px solid var(--rac);color:var(--rac);font-family:system-ui,sans-serif}
+#rbody h3{font-size:1.18em;margin:1.5em 0 .5em;font-family:system-ui,sans-serif}#rbody h4{font-size:1.06em;margin:1.3em 0 .4em;font-family:system-ui,sans-serif}#rbody h5{font-size:1em;margin:1.1em 0 .3em;font-family:system-ui,sans-serif;color:var(--rmu)}
+#rbody .part{font:600 .72em system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--rmu);margin:1.2em 0 .3em}
+#rbody .li{display:flex;gap:.55em;margin:0 0 .55em}#rbody .li .bu{color:var(--rac);flex:none}#rbody .li>div{min-width:0}
+#rbody .pgm{font:11px system-ui,sans-serif;color:var(--rmu);text-align:right;border-top:1px dashed var(--rbd);margin:1.2em 0 .6em;padding-top:2px;letter-spacing:.05em}
+#rbody .ol{font:.86em system-ui,sans-serif;color:var(--rmu);margin:.15em 0}#rbody .ol.b{color:var(--rtx);font-weight:600;margin-top:.5em}#rbody .note{font:.72em system-ui,sans-serif;color:var(--rmu);margin:1em 0;border-left:3px solid var(--rbd);padding-left:8px}
+#rbody .cap{font:600 .84em system-ui,sans-serif;margin:1.3em 0 .4em}#rbody .tw{overflow-x:auto;margin:.4em 0 1.2em;border:1px solid var(--rbd);border-radius:8px}#rbody table{border-collapse:collapse;font:.8em system-ui,sans-serif;min-width:100%}
+#rbody td{padding:5px 8px;border-bottom:1px solid var(--rbd);vertical-align:top}#rbody .tl{font:.82em/1.5 system-ui,sans-serif;border:1px solid var(--rbd);border-radius:8px;padding:8px 10px;margin:.4em 0 1.2em}
+#rbody figure{margin:1.2em 0}#rbody figure img{width:100%;height:auto;border-radius:6px;background:#fff;display:block}#rbody figcaption{font:.8em system-ui,sans-serif;color:var(--rmu);margin-top:.4em}
+#rbody .figph{border:1px dashed var(--rbd);border-radius:8px;padding:14px;font:.8em system-ui,sans-serif;color:var(--rmu);text-align:center}
+#rbody mark.hit{background:#ffe27a;color:#000;border-radius:2px}#rbody mark.hit.cur{background:#ff9f43}
+.rend{max-width:680px;margin:0 auto;padding:6px 18px 90px;font-family:system-ui,sans-serif;display:flex;gap:8px;flex-wrap:wrap}.rend button{flex:1;min-width:120px;background:var(--rac);color:var(--rbg)}.rend button.g{background:transparent;color:var(--rac);border:1px solid var(--rac)}
+.rpill{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:rgba(0,0,0,.72);color:#fff;font:12px system-ui,sans-serif;padding:5px 12px;border-radius:20px;z-index:25;pointer-events:none}
+.rdr{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.45);display:none}.rdr.on{display:block}.rdr>div{position:absolute;right:0;top:0;bottom:0;width:min(88vw,380px);background:var(--rbg);color:var(--rtx);overflow-y:auto;padding:calc(10px + env(safe-area-inset-top)) 14px 24px;font-family:system-ui,sans-serif}
+.rdr a{display:block;padding:9px 4px;border-bottom:1px solid var(--rbd);color:var(--rtx);text-decoration:none;font-size:14px}.rdr a small{color:var(--rmu);float:right;margin-left:8px}.rdr .set{display:flex;gap:6px;margin:8px 0}.rdr .set button{flex:1;background:transparent;color:var(--rtx);border:1px solid var(--rbd)}.rdr .set button.on{background:var(--rac);color:var(--rbg)}
+.rtoast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%);background:#222;color:#fff;font:13px system-ui,sans-serif;padding:8px 14px;border-radius:10px;z-index:60}
+details.pt{margin:0 0 10px}details.pt>summary{font-weight:700;padding:10px 12px;background:var(--card);border:1px solid var(--bd);border-radius:12px;cursor:pointer}
+.chrow{display:block;text-decoration:none;color:inherit;background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;margin:6px 0 0}.chrow b{display:block}.chrow .n{color:var(--ac);font-weight:700;margin-right:6px}
+details.secs{margin:2px 0 0 10px}details.secs>summary{font-size:12px;color:var(--mu);padding:4px 2px}details.secs a{display:block;font-size:13px;padding:5px 0;color:var(--tx);text-decoration:none;border-bottom:1px solid var(--bd)}
+</style></head><body>
+<header style="display:flex;align-items:center;gap:10px"><img src="/icon-64.png" width="40" height="40" style="border-radius:10px" alt=""><div style="flex:1;min-width:0"><b>SmartCardio</b> <span style="opacity:.85">by Al-Sakoti</span><small id="sub">Medical learning from your textbook</small></div><a href="#/search" style="color:#fff;font-size:20px;text-decoration:none;padding:6px 4px" aria-label="Search">&#128269;</a></header>
 <main id="m"></main>
 <footer style="max-width:760px;margin:0 auto;padding:0 12px"><div class="c" style="text-align:center"><b>SmartCardio by Al-Sakoti</b><div class="mu">Contact / للتواصل</div><div><a href="mailto:muaadh.s.s7736@gmail.com">muaadh.s.s7736@gmail.com</a></div><div><a href="tel:+967771491753">+967 771 491 753</a></div></div></footer>
-<nav><a href="#/" id="n0">Home</a><a href="#/lib" id="n1">Library</a><a href="#/cards" id="n2">Cards</a><a href="#/exam" id="n3">Exam</a><a href="#/search" id="n4">Search</a><a href="#/book" id="n5">Book</a></nav>
+<nav><a href="#/read">Read</a><a href="#/home">Home</a><a href="#/lib">Topics</a><a href="#/cards">Cards</a><a href="#/exam">Exam</a><a href="#/book">Upload</a></nav>
 <script>
 const $=s=>document.querySelector(s),M=$('#m'),LN={1:'Basic',2:'Clinical',3:'Advanced'};
 const A=(p,b)=>fetch('/api/'+p,b===undefined?{}:{method:'POST',body:JSON.stringify(b)}).then(async r=>{let j;try{j=await r.json()}catch(e){throw new Error('Bad response ('+r.status+')')}if(!r.ok)throw new Error(j.error||('Error '+r.status));return j});
@@ -26,10 +56,12 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 let LV=+localStorage.lv||1;const setLV=l=>{LV=l;localStorage.lv=l;route()};
 const seg=()=>`<div class="seg">${[1,2,3].map(l=>`<button class="${l==LV?'on':''}" onclick="setLV(${l})">${LN[l]}</button>`).join('')}</div>`;
 const pct=(a,b)=>b?Math.round(100*a/b):0,bar=p=>`<div class="bar"><i style="width:${p}%"></i></div>`;
-async function route(){try{const h=location.hash.slice(2).split('/'),r=h[0]||'',id=h[1];
- document.querySelectorAll('nav a').forEach((a,i)=>a.classList.toggle('on',['','lib','cards','exam','search','book'][i]==r));
- const st=await A('status');$('#sub').textContent=st.state==='working'?'Processing book: '+st.msg:'Medical learning from your textbook';
- await ({'':home,lib,topic,cards,exam,search,book}[r]||home)(id)}catch(e){fail(e)}}
+const RS={};
+async function route(){try{window.onscroll=null;if(RS.flush)RS.flush();document.body.classList.remove('reading');document.body.style.background='';
+ const h=location.hash.slice(2).split('/'),r=h[0]||'read',id=h[1];
+ document.querySelectorAll('nav a').forEach((a,i)=>a.classList.toggle('on',['read','home','lib','cards','exam','book'][i]==r));
+ const st=await A('status');$('#sub').textContent=st.state==='working'?(st.msg||'Working...'):'Medical learning from your textbook';
+ await ({read,home,lib,topic,cards,exam,search,book}[r]||read)(id,h[2],h[3])}catch(e){fail(e)}}
 const fail=e=>{M.innerHTML=`<div class="c"><b>Something went wrong</b><p class="mu">${esc(e.message||e)}</p><button onclick="route()">Retry</button></div>`};
 async function home(){const s=await A('stats');if(!s.topics){M.innerHTML=`<div class="c"><img src="/icon-192.png" width="96" style="border-radius:20px;display:block;margin:0 auto 8px" alt=""><h3>Welcome to SmartCardio by Al-Sakoti</h3><p>No textbook yet. Open <b>Book</b> and upload your cardiology PDF; the app will build the curriculum automatically.</p><button onclick="location.hash='#/book'">Upload textbook</button></div>`;return}
  const L=[1,2,3].map(l=>{const v=s.levels[l]||{n:0,acc:0},t=s.cards_total[l]||0;return `<div class="c"><b>${LN[l]}</b> <span class="mu">${v.n} reviews · ${v.acc||0}% correct · ${t} cards</span>${s.unlock[l]?`<div class="mu" style="color:var(--ok)">Ready for ${LN[l]} level (≥80% over 20+ MCQs at the level below) – suggestion only</div>`:''}</div>`}).join('');
@@ -46,7 +78,7 @@ function draw(){const cats=[...new Set(TP.map(t=>t.cat))];const L=TP.filter(t=>(
 async function topic(id){const d=await A('topic?id='+id),t=d.topic,I=d.items.filter(i=>i.level==LV);
  const sec=(k,f)=>{const x=I.filter(i=>i.kind==k);return x.length?x.map(f).join(''):'<p class="mu">Nothing generated for this level.</p>'};
  M.innerHTML=`<a href="#/lib">‹ Library</a><h2 style="margin:4px 0">${esc(t.title)}</h2><div class="mu">${esc(t.cat)} · ${esc(t.book)} · pp. ${t.p1}–${t.p2}</div>
- <div class="row" style="margin:8px 0"><button class="g" onclick="A('bookmark',{topic:${t.id}}).then(route)">${d.bm?'★ Bookmarked':'☆ Bookmark'}</button><button class="g" onclick="location.hash='#/cards/${t.id}'">Flashcards</button></div>${seg()}
+ <div class="row" style="margin:8px 0"><button class="g" onclick="A('bookmark',{topic:${t.id}}).then(route)">${d.bm?'★ Bookmarked':'☆ Bookmark'}</button><button class="g" onclick="location.hash='#/read/p/${t.p1}'">Read in textbook</button><button class="g" onclick="location.hash='#/cards/${t.id}'">Flashcards</button></div>${seg()}
  <h4>Revision summary – ${LN[LV]}</h4>${sec('lesson',i=>`<div class="c">${esc(i.data.text)}<div class="src">📖 Textbook, p. ${i.page}</div></div>`)}
  ${d.items.filter(i=>i.kind=='epi').map(i=>`<div class="c"><b>Epidemiology (from the book)</b><br>${esc(i.data.text)}<div class="src">📖 Textbook, p. ${i.page}</div></div>`).join('')}
  <h4>Case walk-through</h4>${sec('case',caseHtml)}<h4>MCQs</h4>${sec('mcq',mcqHtml)}<h4>Flashcards (${I.filter(i=>i.kind=='card').length})</h4>
@@ -68,19 +100,107 @@ const rate=(id,r)=>once(async()=>{await A('review',{id,rating:r});ci++;shown=fal
 const delCard=id=>once(async()=>{await A('card',{id,delete:1});DECK.splice(ci,1);card()});
 async function exam(){M.innerHTML=`${seg()}<div class="c"><h3>${LN[LV]} self-assessment</h3><p class="mu">Random MCQs from your textbook at this level. Each attempt feeds your level progress.</p><button onclick="runExam(10)">Start 10 questions</button> <button class="g" onclick="runExam(20)">20 questions</button></div>`}
 async function runExam(n){window.SC=0;window.SN=0;const Q=await A(`exam?level=${LV}&n=${n}`);M.innerHTML=`<a href="#/exam">‹ Exam</a><h3 id="score">Score: 0/0</h3>${Q.map(mcqHtml).join('')||'<p class="mu">No MCQs at this level yet.</p>'}`}
-function search(){M.innerHTML=`<input id="sq" placeholder="Search the whole book…" onkeydown="if(event.key=='Enter')doS()"><button onclick="doS()">Search</button><div id="sr"></div>`}
-async function doS(){const q=$('#sq').value;if(q.length<2)return;const r=await A('search?q='+encodeURIComponent(q));$('#sr').innerHTML=r.map(x=>`<div class="c">${x.topic?`<a href="#/topic/${x.topic.id}"><b>${esc(x.topic.title)}</b></a>`:''}<div class="src">Book p. ${x.page}</div><div class="mu">…${esc(x.snippet)}…</div></div>`).join('')||'<p class="mu">No results.</p>'}
-async function book(){const [b,s]=await Promise.all([A('books'),A('status')]);M.innerHTML=`<div class="c"><h3>Upload cardiology textbook (PDF)</h3><input type="file" id="f" accept="application/pdf"><button onclick="up()">Upload &amp; analyse</button><p class="mu" id="us">${esc(s.state)} ${esc(s.msg)}</p><p class="mu">This device processes books up to ${s.max_mb} MB. Keep this page open while it works.</p></div>
+function search(q){M.innerHTML=`<input id="sq" placeholder="Search the whole textbook..." value="${esc(q||'')}" onkeydown="if(event.key=='Enter')doS()"><button onclick="doS()">Search</button><div id="sr"></div>`;if(q)doS()}
+async function doS(){const q=$('#sq').value.trim();if(q.length<2)return;$('#sr').innerHTML='<p class="mu">Searching...</p>';let r;
+ try{const d=await A('r/search?q='+encodeURIComponent(q));$('#sr').innerHTML=`<p class="mu">${d.results.length}${d.results.length>=80?'+':''} passages in the textbook</p>`+d.results.map(x=>`<a href="#/read/c/${x.chapter}/b${x.block}" style="text-decoration:none;color:inherit"><div class="c"><b>${esc(x.title||'')}</b><div class="src">Textbook p. ${x.page}</div><div class="mu">...${esc(x.pre)}<mark>${esc(x.hit)}</mark>${esc(x.post)}...</div></div></a>`).join('')||'<p class="mu">No results.</p>';return}catch(e){if(!/no textbook/.test(e.message))throw e}
+ r=await A('search?q='+encodeURIComponent(q));$('#sr').innerHTML='<p class="mu">The full textbook has not been read yet (Upload tab). Showing study content:</p>'+(r.map(x=>`<div class="c">${x.topic?`<a href="#/topic/${x.topic.id}"><b>${esc(x.topic.title)}</b></a>`:''}<div class="src">Book p. ${x.page}</div><div class="mu">...${esc(x.snippet)}...</div></div>`).join('')||'<p class="mu">No results.</p>')}
+async function book(){const [b,s]=await Promise.all([A('books'),A('status')]);M.innerHTML=`<div class="c"><h3>Upload your textbook (PDF)</h3><p class="mu">Your own copy is read on this device to build the full digital book. It is not sent anywhere.</p><input type="file" id="f" accept="application/pdf"><button onclick="up()">Upload &amp; analyse</button><p class="mu" id="us">${esc(s.state)} ${esc(s.msg)}</p><p class="mu">This device processes books up to ${s.max_mb} MB. Keep this page open while it works.</p></div>
  <div class="c"><h3>Backup &amp; restore</h3><p class="mu">Saves your progress, notes, bookmarks and your own cards. Make a backup before reinstalling the app.</p><div class="row"><button onclick="doBackup()">Create backup</button><button class="g" onclick="doRestore()">Restore</button></div><textarea id="bk" rows="4" placeholder="Backup text appears here. To restore, paste a backup here."></textarea><p class="mu" id="bs"></p></div>
  <h4>Library</h4>${b.map(x=>`<div class="c"><b>${esc(x.title)}</b><div class="mu">${x.pages} PDF pages · page offset ${x.offset} (printed page = PDF page - ${x.offset})</div></div>`).join('')||'<p class="mu">No books yet.</p>'}`}
 async function up(){const f=$('#f').files[0];if(!f)return;const st=await A('status');if(st.state==='working'){$('#us').textContent='Another book is being processed. Please wait.';return}
  if(f.size>st.max_mb*1048576){$('#us').textContent=`This file is ${Math.round(f.size/1048576)} MB but this device processes up to ${st.max_mb} MB. Process big books on a PC (python server.py --import book.pdf) and copy the resulting database.`;return}
  $('#us').textContent='Uploading...';let r;try{r=await fetch('/api/upload',{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:f})}catch(e){$('#us').textContent='Upload failed: '+e.message;return}
  if(!r.ok){let m='Upload failed';try{m=(await r.json()).error}catch(_){}$('#us').textContent=m;return}
- const t=setInterval(async()=>{try{const s=await A('status');$('#sub').textContent=s.msg;if($('#us'))$('#us').textContent=s.state+': '+s.msg;if(s.state!=='working'){clearInterval(t);route()}}catch(e){}},1500)}
+ const t=setInterval(async()=>{try{const s=await A('status');$('#sub').textContent=s.msg;if($('#us'))$('#us').textContent=s.state+': '+s.msg;if(s.state!=='working'){clearInterval(t);if(s.state==='done'&&s.kind==='reader')location.hash='#/read';else route()}}catch(e){}},1500)}
 async function doBackup(){try{const t=JSON.stringify(await A('backup'));$('#bk').value=t;try{await navigator.clipboard.writeText(t);$('#bs').textContent='Backup created and copied. Paste it into a note or message to keep it.'}catch(e){$('#bs').textContent='Backup created. Select all the text above and copy it.'}}catch(e){$('#bs').textContent=e.message}}
 async function doRestore(){try{const o=JSON.parse($('#bk').value);const r=await A('restore',o);$('#bs').textContent='Restored ('+r.cards_restored+' card records).'}catch(e){$('#bs').textContent='Restore failed: '+e.message}}
-document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible')return;try{await A('status')}catch(e){$('#sub').textContent='Reconnecting...';for(let k=0;k<40;k++){await new Promise(r=>setTimeout(r,1500));try{await A('status');break}catch(_){}}}route()});
+
+// ================= Textbook reader =================
+const rcfg=()=>({fs:+localStorage.rfs||17,th:localStorage.rth||'light'});
+const clean=t=>String(t||'').replace(/_/g,' ').replace(/\s+/g,' ').trim();
+const chNum=t=>{const m=/^(\d{1,2})\.\s+(.*)$/.exec(t);return m?[m[1],m[2]]:['',t]};
+let RTOKEN=0;
+async function read(sub,a,b){
+ if(sub==='c')return openChapter(+a,b);
+ if(sub==='p'){const l=await A('r/locate?page='+encodeURIComponent(a));location.replace('#/read/c/'+l.chapter+'/b'+l.block);return}
+ return readHome()}
+async function readHome(){const tk=++RTOKEN;let d;
+ try{d=await A('r/toc')}catch(e){throw e}
+ if(!d.book){M.innerHTML=`<div class="c"><h3>Medical Textbook Library</h3><p>No textbook has been read yet.</p><p class="mu">Open <b>Upload</b>, choose your PDF, and SmartCardio builds the complete digital book on this device.</p><button onclick="location.hash='#/book'">Upload textbook</button></div>`;return}
+ const b=d.book;
+ if(b.status!=='done'){const s=await A('status');M.innerHTML=`<div class="c"><h3>${esc(clean(b.title))}</h3><p>Reading the book... <b>${s.pct||0}%</b></p><div class="bar"><i style="width:${s.pct||0}%"></i></div><p class="mu">${esc(s.msg||'')} You can leave the app; it continues when you return.</p></div>`;setTimeout(()=>{if(tk===RTOKEN&&location.hash.replace('#/','')==='read')readHome()},2500);return}
+ const T=d.toc,byId={};T.forEach(e=>byId[e.id]=e);
+ const chs=T.filter(e=>e.level===1),secs={};T.filter(e=>e.level>=2&&e.anchor!=null&&e.chapter).forEach(e=>(secs[e.chapter]=secs[e.chapter]||[]).push(e));
+ const row=e=>{const [n,t]=chNum(e.title),pr=Math.round(100*(e.frac||0));return `<a class="chrow" href="#/read/c/${e.id}"><b>${n?`<span class="n">${n}</span>`:''}${esc(t)}${e.done?' <span style="color:var(--ok)">&#10003;</span>':''}</b><span class="mu">${e.page>0?'p. '+e.page:'Title pages, preface, abbreviations'}${pr&&!e.done?` &middot; ${pr}% read`:''}</span>${pr?bar(e.done?100:pr):''}</a>${(secs[e.id]||[]).length?`<details class="secs"><summary>${secs[e.id].length} sections</summary>${secs[e.id].map(s=>`<a href="#/read/c/${e.id}/t${s.id}" style="padding-left:${(s.level-2)*14}px">${esc(s.title)} <span class="mu">p. ${s.page}</span></a>`).join('')}</details>`:''}`};
+ const parts=T.filter(e=>e.level===0),front=chs.filter(e=>e.kind==='front'),back=chs.filter(e=>e.kind==='back'),main=chs.filter(e=>e.kind==='chapter');
+ const last=d.last,lastCh=last&&byId[last.chapter],openPart=lastCh?lastCh.parent:(parts[0]&&parts[0].id),done=main.filter(e=>e.done).length;
+ M.innerHTML=`<div class="c" style="background:linear-gradient(135deg,#0b3a8a,#1d5fd0);color:#fff;border:0"><div style="font-size:11px;letter-spacing:.12em;opacity:.8">MEDICAL TEXTBOOK LIBRARY</div><h2 style="margin:4px 0">${esc(clean(b.title))}</h2><div style="opacity:.85;font-size:13px">${main.length} chapters &middot; ${parts.length} parts &middot; ${b.pdf_pages} PDF pages &middot; ${done} of ${main.length} chapters read</div></div>
+ ${lastCh?`<button style="width:100%;margin:0 0 10px" onclick="location.hash='#/read/c/${last.chapter}'">Continue reading: ${esc(chNum(lastCh.title)[1]).slice(0,40)} (${Math.round(100*last.frac)}%)</button>`:''}
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px"><button class="g" onclick="location.hash='#/search'">Search the book</button><button class="g" onclick="location.hash='#/lib'">Summaries</button><button class="g" onclick="location.hash='#/cards'">Flashcards</button><button class="g" onclick="location.hash='#/exam'">MCQs</button></div>
+ <h4>Contents</h4>${front.map(row).join('')}
+ ${parts.map(p=>`<details class="pt" ${p.id===openPart?'open':''}><summary>${esc(p.title)}</summary>${main.filter(c=>c.parent===p.id).map(row).join('')}</details>`).join('')}
+ ${main.filter(c=>!parts.some(p=>p.id===c.parent)).map(row).join('')}${back.map(row).join('')}
+ <h4>Bookmarks</h4><div class="c" id="rbms"><span class="mu">Loading...</span></div><h4>Reading history</h4><div class="c">${(d.hist||[]).filter(h=>byId[h.chapter]).map(h=>`<div><a href="#/read/c/${h.chapter}">${esc(chNum(byId[h.chapter].title)[1])}</a> <span class="mu">${new Date(h.ts*1000).toLocaleDateString()}</span></div>`).join('')||'<span class="mu">Nothing yet.</span>'}</div>`;
+ A('r/bms').then(l=>{const e=$('#rbms');if(e)e.innerHTML=l.map(x=>`<div><a href="#/read/c/${x.chapter}/b${x.block}">p. ${x.page} &middot; ${esc(x.label)}</a></div>`).join('')||'<span class="mu">Tap the star while reading to bookmark a passage.</span>'}).catch(()=>{})}
+function rblock(b,prevP){const m=b.meta||{};const o=b.page!==prevP?`<div class="pgm" id="p${b.page}" data-b="${b.id}">p. ${b.page}</div>`:'';
+ const at=b.anchor?`<span id="t${b.anchor}"></span>`:'',a=` id="b${b.id}" data-b="${b.id}"`;
+ switch(b.kind){
+  case 'part':return o+at+`<div class="part"${a}>${b.html}</div>`;
+  case 'h1':case 'h2':case 'h3':case 'h4':case 'h5':return o+at+`<${b.kind}${a}>${b.html}</${b.kind}>`;
+  case 'li':return o+at+`<div class="li"${a} style="margin-left:${Math.min(60,Math.max(0,(m.x0||54)-54)/2)}px"><span class="bu">&bull;</span><div>${b.html}</div></div>`;
+  case 'outline':return o+at+`<div class="ol${m.bold?' b':''}"${a} style="margin-left:${Math.min(80,Math.max(0,(m.x0||54)-54)/1.6)}px">${b.html}</div>`;
+  case 'note':return o+`<div class="note"${a}>${b.html}</div>`;
+  case 'cap':return o+at+`<div class="cap"${a}>${b.html}</div>`;
+  case 'table':{if(m.cols>1){const rows=m.rows.map(r=>`<tr>${Array.from({length:m.cols},(_,i)=>`<td>${r.c[i]||''}</td>`).join('')}</tr>`).join('');return o+at+`<div class="tw"${a}><table>${rows}</table></div><div class="src" style="margin:-.8em 0 1.1em;font:11px system-ui,sans-serif;color:var(--rmu)">Table layout rebuilt automatically from p. ${b.page}; check the alignment against the book page.</div>`}
+   return o+at+`<div class="tl"${a}>${m.rows.map(r=>`<div style="padding-left:${Math.min(r.ind,5)*12}px">${r.c[0]||''}</div>`).join('')}</div>`}
+  case 'fig':{const im=m.imgs&&m.imgs[0];return o+at+`<figure${a}>${im?`<img loading="lazy" alt="" src="/api/r/fig?p=${m.pdf}&n=${encodeURIComponent(im.n.replace(/^\//,''))}" style="aspect-ratio:${im.w}/${im.h}" onerror="this.outerHTML='<div class=figph>Figure image could not be displayed</div>'">`:`<div class="figph">Illustration on page ${b.page}: the drawn figure is not reproduced in this reader</div>`}<figcaption>${b.html}</figcaption></figure>`}
+  default:return o+at+`<p${a}>${b.html}</p>`}}
+async function openChapter(cid,tgt){
+ M.innerHTML='<p class="mu" style="padding:20px">Loading chapter...</p>';
+ const d=await A('r/chapter?id='+cid),cfg=rcfg();document.body.classList.add('reading');
+ const ch=d.chapter,title=chNum(ch.title)[1];RS.cid=cid;RS.hits=[];RS.hi=0;RS.sent=-1;RS.fr=0;RS.top=null;RS.pg={};
+ let prevP=null,html='';for(const b of d.blocks){html+=rblock(b,prevP);prevP=b.page;RS.pg[b.id]=b.page}
+ M.innerHTML=`<div class="rd ${cfg.th==='light'?'':cfg.th}" id="rd" style="--fs:${cfg.fs}px">
+  <div class="rbar"><button onclick="rBack()" aria-label="Contents">&#8249;</button><div class="t">${esc(title)}</div><button onclick="rFs(-1)">A&minus;</button><button onclick="rFs(1)">A+</button><button onclick="rTheme()" aria-label="Theme">&#127763;</button><button id="rfb" onclick="rFindToggle()" aria-label="Find">&#128269;</button><button onclick="rDrawer(1)" aria-label="Chapter contents">&#9776;</button><button onclick="rBm()" aria-label="Bookmark">&#9734;</button></div>
+  <div class="rprog"><i id="rpi"></i></div>
+  <div class="rfind" id="rfind"><input id="rfq" placeholder="Find in this chapter" oninput="rFind(this.value)" onkeydown="if(event.key=='Enter')rGo(event.shiftKey?-1:1)"><span id="rfc"></span><button onclick="rGo(-1)">&#9650;</button><button onclick="rGo(1)">&#9660;</button><button onclick="rFindToggle()">&#10005;</button></div>
+  <article id="rbody">${html||'<p>No text was found for this chapter.</p>'}</article>
+  <div class="rend">${d.prev?`<button class="g" onclick="location.hash='#/read/c/${d.prev}'">&#8249; Previous chapter</button>`:''}<button onclick="rDone(${cid},${d.done?0:1})" id="rdn">${d.done?'Marked as read':'Mark chapter as read'}</button>${d.next?`<button class="g" onclick="location.hash='#/read/c/${d.next}'">Next chapter &#8250;</button>`:''}<button class="g" onclick="rBack()" style="flex-basis:100%">Table of contents</button></div>
+  <div class="rpill" id="rpill" style="opacity:0"></div>
+  <div class="rdr" id="rdr" onclick="if(event.target===this)rDrawer(0)"><div><b>${esc(title)}</b><div class="set"><button onclick="rFs(-1)">A&minus;</button><button onclick="rFs(1)">A+</button></div><div class="set" id="rths">${['light','sepia','dark'].map(t=>`<button data-t="${t}" onclick="rTheme('${t}')">${t[0].toUpperCase()+t.slice(1)}</button>`).join('')}</div>
+   <a href="#/read" onclick="rDrawer(0)">&#8249; All chapters</a>${d.prev?`<a href="#/read/c/${d.prev}">Previous chapter</a>`:''}${d.next?`<a href="#/read/c/${d.next}">Next chapter</a>`:''}
+   <h4>In this chapter</h4>${d.sections.map(s=>`<a href="javascript:void 0" onclick="rJump('t${s.id}')" style="padding-left:${(s.level-2)*14+4}px">${esc(s.title)}<small>p. ${s.page}</small></a>`).join('')||'<span class="mu">No sections listed.</span>'}</div></div></div>`;
+ document.body.style.background=getComputedStyle($('#rd')).backgroundColor;
+ await new Promise(r=>requestAnimationFrame(r));
+ const lb=d.last&&d.last.chapter===cid?d.last.block:null;
+ if(tgt&&$('#'+tgt))rJump(tgt);else if(lb&&$('#b'+lb))rJump('b'+lb);else window.scrollTo(0,d.frac*(document.documentElement.scrollHeight-innerHeight));
+ RS.flush=()=>rSave(true);window.onscroll=rScroll;rScroll()}
+function rTop(){let el=document.elementFromPoint(Math.min(innerWidth/2,300),96);const b=el&&el.closest&&el.closest('[data-b]');return b?+b.dataset.b:RS.top}
+function rScroll(){const doc=document.documentElement,max=Math.max(1,doc.scrollHeight-innerHeight),f=Math.min(1,Math.max(0,scrollY/max));
+ const i=$('#rpi');if(i)i.style.width=(f*100)+'%';RS.fr=f;const t=rTop();RS.top=t;
+ const p=$('#rpill');if(p&&t&&RS.pg[t]!=null){p.textContent='p. '+RS.pg[t]+'  \u00b7  '+Math.round(f*100)+'%';p.style.opacity=1;clearTimeout(RS.pt);RS.pt=setTimeout(()=>{p.style.opacity=0},1600)}
+ clearTimeout(RS.st);RS.st=setTimeout(()=>rSave(false),1500)}
+function rSave(force){if(!RS.cid||RS.fr==null)return;if(!force&&Math.abs(RS.fr-RS.sent)<.005)return;RS.sent=RS.fr;fetch('/api/r/pos',{method:'POST',keepalive:true,body:JSON.stringify({chapter:RS.cid,frac:RS.fr,block:RS.top})}).catch(()=>{})}
+function rJump(id){const e=document.getElementById(id);if(!e)return;rDrawer(0);window.scrollTo(0,e.getBoundingClientRect().top+scrollY-62)}
+function rBack(){location.hash='#/read'}
+function rFs(d){const top=RS.top,f=Math.min(28,Math.max(13,(+localStorage.rfs||17)+d));localStorage.rfs=f;$('#rd').style.setProperty('--fs',f+'px');if(top)rJump('b'+top)}
+function rTheme(t){const o=['light','sepia','dark'],cur=localStorage.rth||'light',n=t||o[(o.indexOf(cur)+1)%3];localStorage.rth=n;const r=$('#rd');r.classList.remove('sepia','dark');if(n!=='light')r.classList.add(n);document.body.style.background=getComputedStyle(r).backgroundColor;rThemeMark()}
+function rThemeMark(){const c=localStorage.rth||'light';document.querySelectorAll('#rths button').forEach(b=>b.classList.toggle('on',b.dataset.t===c))}
+function rDrawer(o){const d=$('#rdr');if(d){d.classList.toggle('on',!!o);if(o)rThemeMark()}}
+function rFindToggle(){const f=$('#rfind'),on=!f.classList.contains('on');f.classList.toggle('on',on);if(on)$('#rfq').focus();else{$('#rfq').value='';rFind('')}}
+function rFind(q){const root=$('#rbody');root.querySelectorAll('mark.hit').forEach(m=>m.replaceWith(document.createTextNode(m.textContent)));root.normalize();RS.hits=[];RS.hi=-1;const c=$('#rfc');
+ if(q.length<2){c.textContent='';return}
+ const re=new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'),w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),nodes=[];while(w.nextNode())nodes.push(w.currentNode);
+ for(const n of nodes){const t=n.nodeValue;re.lastIndex=0;if(!re.test(t))continue;re.lastIndex=0;const fr=document.createDocumentFragment();let last=0,m;
+  while((m=re.exec(t))){fr.append(t.slice(last,m.index));const mk=document.createElement('mark');mk.className='hit';mk.textContent=m[0];fr.append(mk);last=m.index+m[0].length;if(!m[0].length)re.lastIndex++}
+  fr.append(t.slice(last));n.replaceWith(fr)}
+ RS.hits=[...root.querySelectorAll('mark.hit')];c.textContent=RS.hits.length?'':'0 results';if(RS.hits.length)rGo(1)}
+function rGo(d){if(!RS.hits.length)return;if(RS.hi>=0)RS.hits[RS.hi].classList.remove('cur');RS.hi=(RS.hi+d+RS.hits.length)%RS.hits.length;const m=RS.hits[RS.hi];m.classList.add('cur');window.scrollTo(0,m.getBoundingClientRect().top+scrollY-innerHeight/3);$('#rfc').textContent=(RS.hi+1)+'/'+RS.hits.length}
+function toast(t){const e=document.createElement('div');e.className='rtoast';e.textContent=t;document.body.append(e);setTimeout(()=>e.remove(),1700)}
+function rBm(){const b=RS.top;if(!b)return;A('r/bm',{block:b}).then(r=>toast(r.on?'Bookmarked at p. '+RS.pg[b]:'Bookmark removed')).catch(e=>toast(e.message))}
+async function rDone(cid,v){try{await A('r/done',{chapter:cid,done:v});const b=$('#rdn');b.textContent=v?'Marked as read':'Mark chapter as read';b.setAttribute('onclick',`rDone(${cid},${v?0:1})`);toast(v?'Chapter marked as read':'Mark removed')}catch(e){toast(e.message)}}
+addEventListener('pagehide',()=>rSave(true));
+document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible'){rSave(true);return}try{await A('status')}catch(e){$('#sub').textContent='Reconnecting...';for(let k=0;k<40;k++){await new Promise(r=>setTimeout(r,1500));try{await A('status');break}catch(_){}}route()}});
 addEventListener('unhandledrejection',e=>{$('#sub').textContent='Error: '+((e.reason&&e.reason.message)||e.reason)});
 addEventListener('error',e=>{$('#sub').textContent='Error: '+e.message});
 addEventListener('hashchange',route);route();
